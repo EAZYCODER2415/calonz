@@ -79,7 +79,6 @@ export function classifyCalendarError(
     .join(' ');
 
   if (
-    err instanceof TypeError ||
     (err instanceof DOMException && err.name === 'AbortError') ||
     NETWORK_ERROR_PATTERN.test(combinedText)
   ) {
@@ -92,6 +91,20 @@ export function classifyCalendarError(
 
   if (httpStatus === 401 || TOKEN_EXPIRED_PATTERN.test(combinedText)) {
     return new CalendarSyncError('TOKEN_EXPIRED');
+  }
+
+  if (/redirect_uri_mismatch/i.test(combinedText)) {
+    return new CalendarSyncError(
+      'UNKNOWN_SYNC_ERROR',
+      'OAuth redirect URI mismatch. Verify the extension redirect URI is added in your Google Cloud / Microsoft Entra console.',
+    );
+  }
+
+  if (/client_secret is missing/i.test(combinedText)) {
+    return new CalendarSyncError(
+      'UNKNOWN_SYNC_ERROR',
+      'Google OAuth rejected token exchange without a client secret. Rebuild with direct browser auth or configure VITE_GOOGLE_TOKEN_PROXY_URL.',
+    );
   }
 
   return new CalendarSyncError('UNKNOWN_SYNC_ERROR');
@@ -142,9 +155,8 @@ async function safeFetch(url: string, init: RequestInit = {}): Promise<Response>
 function getProviderConfig(provider: CalendarTarget) {
   if (provider === 'google') {
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
-    const tokenEndpoint =
-      (import.meta.env.VITE_GOOGLE_TOKEN_PROXY_URL ?? '').trim() ||
-      GOOGLE_DEFAULT_TOKEN_ENDPOINT;
+    const proxyUrl = (import.meta.env.VITE_GOOGLE_TOKEN_PROXY_URL ?? '').trim();
+    const tokenEndpoint = proxyUrl || GOOGLE_DEFAULT_TOKEN_ENDPOINT;
 
     if (!clientId) {
       throw new CalendarSyncError(
@@ -157,6 +169,7 @@ function getProviderConfig(provider: CalendarTarget) {
       clientId,
       authEndpoint: GOOGLE_AUTH_ENDPOINT,
       tokenEndpoint,
+      useDirectTokenFlow: !proxyUrl,
       scopes: GOOGLE_SCOPES,
       redirectUri: browser.identity.getRedirectURL('google'),
     };
@@ -176,6 +189,7 @@ function getProviderConfig(provider: CalendarTarget) {
     clientId,
     authEndpoint: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize`,
     tokenEndpoint: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
+    useDirectTokenFlow: false,
     scopes: MS_SCOPES,
     redirectUri: browser.identity.getRedirectURL('microsoft'),
   };
@@ -285,16 +299,122 @@ async function exchangeAuthCodeForTokens(
   };
 }
 
+async function launchGoogleDirectTokenFlow(
+  interactive: boolean,
+  loginHint?: string,
+): Promise<{ accessToken: string; expiresAt: number }> {
+  const config = getProviderConfig('google');
+  const state = generateRandomBase64Url(24);
+
+  const authParams = new URLSearchParams({
+    client_id: config.clientId,
+    redirect_uri: config.redirectUri,
+    response_type: 'token',
+    scope: config.scopes,
+    include_granted_scopes: 'true',
+    state,
+  });
+
+  if (interactive) {
+    authParams.set('prompt', 'consent');
+  } else {
+    authParams.set('prompt', 'none');
+    if (loginHint && loginHint.includes('@')) {
+      authParams.set('login_hint', loginHint);
+    }
+  }
+
+  const authUrl = `${config.authEndpoint}?${authParams.toString()}`;
+  let redirectResponseUrl: string | undefined;
+
+  try {
+    redirectResponseUrl = await browser.identity.launchWebAuthFlow({
+      url: authUrl,
+      interactive,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (!interactive) {
+      throw new CalendarSyncError('TOKEN_EXPIRED');
+    }
+    if (/canceled|cancelled|did not approve/i.test(msg)) {
+      throw new CalendarSyncError(
+        'UNKNOWN_SYNC_ERROR',
+        'Sign-in was cancelled. You can reconnect anytime in Settings.',
+      );
+    }
+    throw classifyCalendarError(err);
+  }
+
+  if (!redirectResponseUrl) {
+    throw new CalendarSyncError(
+      interactive ? 'UNKNOWN_SYNC_ERROR' : 'TOKEN_EXPIRED',
+      interactive ? 'Sign-in was cancelled. You can reconnect anytime in Settings.' : undefined,
+    );
+  }
+
+  const parsedCallback = new URL(redirectResponseUrl);
+  const hashParams = new URLSearchParams(parsedCallback.hash.replace(/^#/, ''));
+  const getParam = (key: string) =>
+    hashParams.get(key) ?? parsedCallback.searchParams.get(key);
+
+  const callbackError = getParam('error');
+  const callbackErrorDesc = getParam('error_description') ?? '';
+  if (callbackError) {
+    if (!interactive) {
+      throw new CalendarSyncError('TOKEN_EXPIRED');
+    }
+    throw classifyCalendarError(null, undefined, `${callbackError} ${callbackErrorDesc}`);
+  }
+
+  const returnedState = getParam('state');
+  const accessToken = getParam('access_token');
+  const expiresInSec = Number(getParam('expires_in') ?? 3600);
+
+  if (!returnedState || returnedState !== state || !accessToken) {
+    throw new CalendarSyncError(
+      interactive ? 'UNKNOWN_SYNC_ERROR' : 'TOKEN_EXPIRED',
+      interactive ? 'Sign-in verification could not be completed. Please try again.' : undefined,
+    );
+  }
+
+  return {
+    accessToken,
+    expiresAt: Date.now() + Math.max(60, expiresInSec) * 1000,
+  };
+}
+
 export async function refreshProviderToken(
   provider: CalendarTarget,
 ): Promise<ProviderTokenRecord> {
   const existing = await getStoredToken(provider);
+  const config = getProviderConfig(provider);
+
+  // Direct Google Web Auth Flow (no backend proxy): silently renew token via launchWebAuthFlow
+  if (provider === 'google' && config.useDirectTokenFlow && !existing?.refreshToken) {
+    if (!existing) {
+      throw new CalendarSyncError('TOKEN_EXPIRED');
+    }
+    try {
+      const renewed = await launchGoogleDirectTokenFlow(false, existing.userEmail);
+      const updated: ProviderTokenRecord = {
+        ...existing,
+        accessToken: renewed.accessToken,
+        expiresAt: renewed.expiresAt,
+      };
+      await saveProviderToken(updated);
+      return updated;
+    } catch {
+      await clearProviderToken(provider);
+      throw new CalendarSyncError('TOKEN_EXPIRED');
+    }
+  }
+
   if (!existing?.refreshToken) {
     await clearProviderToken(provider);
     throw new CalendarSyncError('TOKEN_EXPIRED');
   }
 
-  const config = getProviderConfig(provider);
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     client_id: config.clientId,
@@ -410,72 +530,85 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
   }
 
   const config = getProviderConfig(provider);
-  const codeVerifier = generateRandomBase64Url(64);
-  const codeChallenge = await derivePkceChallenge(codeVerifier);
-  const state = generateRandomBase64Url(24);
 
-  const authParams = new URLSearchParams({
-    client_id: config.clientId,
-    redirect_uri: config.redirectUri,
-    response_type: 'code',
-    scope: config.scopes,
-    code_challenge: codeChallenge,
-    code_challenge_method: 'S256',
-    state,
-  });
+  let tokenResult: { accessToken: string; refreshToken: string | null; expiresAt: number };
 
-  if (provider === 'google') {
-    authParams.set('access_type', 'offline');
-    authParams.set('prompt', 'consent');
+  if (provider === 'google' && config.useDirectTokenFlow) {
+    // Direct client-side Google OAuth via launchWebAuthFlow (no client_secret / backend proxy needed)
+    const direct = await launchGoogleDirectTokenFlow(true);
+    tokenResult = {
+      accessToken: direct.accessToken,
+      refreshToken: null,
+      expiresAt: direct.expiresAt,
+    };
   } else {
-    authParams.set('response_mode', 'query');
-    authParams.set('prompt', 'select_account');
-  }
+    const codeVerifier = generateRandomBase64Url(64);
+    const codeChallenge = await derivePkceChallenge(codeVerifier);
+    const state = generateRandomBase64Url(24);
 
-  const authUrl = `${config.authEndpoint}?${authParams.toString()}`;
-  let redirectResponseUrl: string | undefined;
-
-  try {
-    redirectResponseUrl = await browser.identity.launchWebAuthFlow({
-      url: authUrl,
-      interactive: true,
+    const authParams = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: config.redirectUri,
+      response_type: 'code',
+      scope: config.scopes,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      state,
     });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    if (/canceled|cancelled|did not approve/i.test(msg)) {
+
+    if (provider === 'google') {
+      authParams.set('access_type', 'offline');
+      authParams.set('prompt', 'consent');
+    } else {
+      authParams.set('response_mode', 'query');
+      authParams.set('prompt', 'select_account');
+    }
+
+    const authUrl = `${config.authEndpoint}?${authParams.toString()}`;
+    let redirectResponseUrl: string | undefined;
+
+    try {
+      redirectResponseUrl = await browser.identity.launchWebAuthFlow({
+        url: authUrl,
+        interactive: true,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/canceled|cancelled|did not approve/i.test(msg)) {
+        throw new CalendarSyncError(
+          'UNKNOWN_SYNC_ERROR',
+          'Sign-in was cancelled. You can reconnect anytime in Settings.',
+        );
+      }
+      throw classifyCalendarError(err);
+    }
+
+    if (!redirectResponseUrl) {
       throw new CalendarSyncError(
         'UNKNOWN_SYNC_ERROR',
         'Sign-in was cancelled. You can reconnect anytime in Settings.',
       );
     }
-    throw classifyCalendarError(err);
+
+    const parsedCallback = new URL(redirectResponseUrl);
+    const callbackError = parsedCallback.searchParams.get('error');
+    const callbackErrorDesc = parsedCallback.searchParams.get('error_description') ?? '';
+    if (callbackError) {
+      throw classifyCalendarError(null, undefined, `${callbackError} ${callbackErrorDesc}`);
+    }
+
+    const returnedState = parsedCallback.searchParams.get('state');
+    const authCode = parsedCallback.searchParams.get('code');
+
+    if (!returnedState || returnedState !== state || !authCode) {
+      throw new CalendarSyncError(
+        'UNKNOWN_SYNC_ERROR',
+        'Sign-in verification could not be completed. Please try again.',
+      );
+    }
+
+    tokenResult = await exchangeAuthCodeForTokens(provider, authCode, codeVerifier);
   }
-
-  if (!redirectResponseUrl) {
-    throw new CalendarSyncError(
-      'UNKNOWN_SYNC_ERROR',
-      'Sign-in was cancelled. You can reconnect anytime in Settings.',
-    );
-  }
-
-  const parsedCallback = new URL(redirectResponseUrl);
-  const callbackError = parsedCallback.searchParams.get('error');
-  const callbackErrorDesc = parsedCallback.searchParams.get('error_description') ?? '';
-  if (callbackError) {
-    throw classifyCalendarError(null, undefined, `${callbackError} ${callbackErrorDesc}`);
-  }
-
-  const returnedState = parsedCallback.searchParams.get('state');
-  const authCode = parsedCallback.searchParams.get('code');
-
-  if (!returnedState || returnedState !== state || !authCode) {
-    throw new CalendarSyncError(
-      'UNKNOWN_SYNC_ERROR',
-      'Sign-in verification could not be completed. Please try again.',
-    );
-  }
-
-  const tokenResult = await exchangeAuthCodeForTokens(provider, authCode, codeVerifier);
 
   await saveProviderToken({
     provider,
