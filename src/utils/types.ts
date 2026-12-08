@@ -11,6 +11,13 @@ export type EventCategory =
 
 export type ReminderMinutes = 15 | 30 | 60 | null;
 
+export type SyncErrorCode =
+  | 'NOT_CONNECTED'
+  | 'ADMIN_CONSENT_BLOCKED'
+  | 'TOKEN_EXPIRED'
+  | 'NETWORK_OFFLINE'
+  | 'UNKNOWN_SYNC_ERROR';
+
 export interface CalendarListItem {
   id: string;
   summary: string;
@@ -39,6 +46,7 @@ export interface UserSettings {
   preferredCalendar: CalendarTarget;
   reviewBeforeSaving: boolean;
   defaultReminderMinutes: ReminderMinutes;
+  onboardingDismissed: boolean;
 }
 
 export interface FormQuestionSnapshot {
@@ -165,6 +173,9 @@ export type Form2CalMessage =
       };
     }
   | {
+      type: 'OPEN_OPTIONS';
+    }
+  | {
       type: 'FORM2CAL_GET_TAB_STATUS';
     }
   | {
@@ -174,6 +185,8 @@ export type Form2CalMessage =
 export interface SyncEventResponse {
   success: boolean;
   syncedEvent?: SyncedCalendarEvent;
+  errorCode?: SyncErrorCode;
+  userMessage?: string;
   error?: string;
 }
 
@@ -186,6 +199,8 @@ export interface AuthConnectResponse {
   success: boolean;
   userEmail?: string;
   calendars?: CalendarListItem[];
+  errorCode?: SyncErrorCode;
+  userMessage?: string;
   error?: string;
 }
 

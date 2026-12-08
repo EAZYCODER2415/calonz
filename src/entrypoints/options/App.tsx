@@ -4,6 +4,7 @@ import {
   GoogleCalendarIcon,
   OutlookCalendarIcon,
 } from '@/components/Icons';
+import { OnboardingCard } from '@/components/OnboardingCard';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -233,6 +234,16 @@ export default function App() {
         </p>
       )}
 
+      {!settings.onboardingDismissed &&
+        !settings.googleAuthenticated &&
+        !settings.outlookAuthenticated && (
+          <OnboardingCard
+            variant="options"
+            showConnectCta={false}
+            onDismiss={() => void persistPartial({ onboardingDismissed: true })}
+          />
+        )}
+
       {/* Card 1: Connected Calendar Accounts */}
       <section className="settings-group" aria-labelledby="heading-accounts">
         <h2 id="heading-accounts" className="group-heading">
@@ -447,7 +458,7 @@ export default function App() {
                 value={settings.defaultReminderMinutes === null ? 'default' : String(settings.defaultReminderMinutes)}
                 onChange={(e) => handleReminderChange(e.target.value)}
               >
-                <option value="default">Use calendar default</option>
+                <option value="default">Keep my calendar's default</option>
                 <option value="15">15 minutes before</option>
                 <option value="30">30 minutes before</option>
                 <option value="60">1 hour before</option>

@@ -9,6 +9,7 @@ import type {
   CalendarTarget,
   EventCategory,
   ExtractedEvent,
+  SyncErrorCode,
   SyncEventResponse,
   UndoSyncResponse,
 } from '@/utils/types';
@@ -36,7 +37,12 @@ export interface ConfirmationToastProps {
   onDismiss: () => void;
 }
 
-type ToastViewState = 'review' | 'saving' | 'saved' | 'removed';
+type ToastViewState = 'review' | 'saving' | 'saved' | 'removed' | 'error';
+
+interface SyncErrorState {
+  code: SyncErrorCode;
+  message: string;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -163,6 +169,7 @@ export function ConfirmationToast({
   const [busy, setBusy] = useState(false);
   const [icsDownloaded, setIcsDownloaded] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<SyncErrorState | null>(null);
   const autoTriggeredRef = useRef(false);
 
   const buildEditedEvent = (): ExtractedEvent => {
@@ -194,8 +201,20 @@ export function ConfirmationToast({
   const dispatchAddEvent = async (payloadEvent: ExtractedEvent, target: CalendarTarget) => {
     setBusy(true);
     setErrorMsg(null);
+    setSyncError(null);
     if (viewState !== 'review') {
       setViewState('saving');
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSyncError({
+        code: 'NETWORK_OFFLINE',
+        message:
+          'You appear to be offline — download the .ics file now to add this event manually.',
+      });
+      setViewState('error');
+      setBusy(false);
+      return;
     }
 
     try {
@@ -211,23 +230,44 @@ export function ConfirmationToast({
         setHasSavedOnce(true);
         setPreviousCompactState('saved');
         setViewState('saved');
-      } else {
+      } else if (response?.errorCode === 'NOT_CONNECTED') {
         setViewState('review');
         setErrorMsg(
-          response?.error ||
-            'Could not save to your calendar. You can download the .ics file instead.',
+          response.userMessage ||
+            response.error ||
+            'Calendar account is not connected. Connect your account in Settings first.',
         );
+      } else {
+        setSyncError({
+          code: response?.errorCode ?? 'UNKNOWN_SYNC_ERROR',
+          message:
+            response?.userMessage ||
+            response?.error ||
+            "Couldn't save directly to your calendar right now — download the .ics file instead.",
+        });
+        setViewState('error');
       }
-    } catch (err) {
-      setViewState('review');
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Something went wrong while saving. Try downloading the .ics file.',
-      );
+    } catch {
+      setSyncError({
+        code:
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'NETWORK_OFFLINE'
+            : 'UNKNOWN_SYNC_ERROR',
+        message:
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'You appear to be offline — download the .ics file now to add this event manually.'
+            : "Couldn't save directly to your calendar right now — download the .ics file instead.",
+      });
+      setViewState('error');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleOpenSettings = () => {
+    void browser.runtime.sendMessage({ type: 'OPEN_OPTIONS' }).catch(() => {
+      // Ignore if service worker is waking
+    });
   };
 
   const handleUndo = async () => {
@@ -293,6 +333,81 @@ export function ConfirmationToast({
   const sourceLabel = event.sourcePlatform === 'google-forms' ? 'Google Form' : 'Microsoft Form';
   const sourceBadgeClass =
     event.sourcePlatform === 'google-forms' ? 'f2c-badge--google' : 'f2c-badge--outlook';
+
+  // Sync Warning / Error Recovery View with 1-Click .ics Fallback
+  if (viewState === 'error' && syncError) {
+    const editedSnapshot = buildEditedEvent();
+    const toneClass =
+      syncError.code === 'UNKNOWN_SYNC_ERROR' ? 'f2c-root--error' : 'f2c-root--warning';
+
+    return (
+      <div className={`f2c-root ${toneClass}`} role="alert" aria-live="assertive">
+        <div className="f2c-compact">
+          <div className="f2c-compact-top">
+            <div className="f2c-status-row">
+              <span className="f2c-warning-pill" aria-hidden="true">
+                !
+              </span>
+              <h3 className="f2c-status-heading">
+                {reviewBeforeSaving
+                  ? "Couldn't Save to Calendar"
+                  : "Couldn't Auto-Save to Calendar"}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="f2c-close"
+              onClick={onDismiss}
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="f2c-compact-meta">
+            <div className="f2c-compact-title-row">
+              <span className="f2c-compact-title">{editedSnapshot.title}</span>
+              <span
+                className={`f2c-cat-pill ${getCategoryClass(editedSnapshot.eventCategory)}`}
+              >
+                {editedSnapshot.eventCategory || 'Event'}
+              </span>
+            </div>
+            <span className="f2c-compact-time">
+              {formatCompactSchedule(editedSnapshot)}
+              {editedSnapshot.location ? ` · ${editedSnapshot.location}` : ''}
+            </span>
+          </div>
+
+          <p className="f2c-error-callout">{syncError.message}</p>
+
+          <div className="f2c-error-actions">
+            <button
+              type="button"
+              className="f2c-btn f2c-btn--primary"
+              onClick={handleDownloadIcs}
+            >
+              {icsDownloaded ? 'Downloaded ✓' : 'Download .ics'}
+            </button>
+            <button
+              type="button"
+              className="f2c-btn f2c-btn--secondary"
+              onClick={handleOpenSettings}
+            >
+              Open Settings
+            </button>
+            <button
+              type="button"
+              className="f2c-btn f2c-btn--ghost"
+              onClick={() => setViewState('review')}
+            >
+              Edit
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Compact "Confirm + Undo / View" or "Removed" Toast
   if (viewState === 'saving' || viewState === 'saved' || viewState === 'removed') {

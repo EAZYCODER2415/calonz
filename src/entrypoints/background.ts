@@ -1,4 +1,5 @@
 import {
+  classifyCalendarError,
   connectCalendarProvider,
   createRemoteCalendarEvent,
   deleteRemoteCalendarEvent,
@@ -45,7 +46,6 @@ async function handleAddOrUpdateEvent(
     previousSynced.targetCalendar === targetCalendar &&
     previousSynced.calendarId === calendarId
   ) {
-    // Update the already-created event in place when user edits via "View / Edit" -> "Save Changes"
     remoteResult = await updateRemoteCalendarEvent(
       targetCalendar,
       calendarId,
@@ -54,7 +54,6 @@ async function handleAddOrUpdateEvent(
       reminderMinutes,
     );
   } else {
-    // If user switched destination calendars while editing, clean up the previous remote event first
     if (previousSynced?.remoteEventId) {
       try {
         await deleteRemoteCalendarEvent(
@@ -190,8 +189,8 @@ export default defineBackground(() => {
           accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS',
         });
       }
-    } catch (err) {
-      console.warn('[Form2Cal] Could not set storage.session access level:', err);
+    } catch {
+      // Ignore if unsupported in the current browser build
     }
   };
 
@@ -211,63 +210,78 @@ export default defineBackground(() => {
       return undefined;
     }
 
+    if (msg.type === 'OPEN_OPTIONS') {
+      void browser.runtime.openOptionsPage();
+      sendResponse({ success: true });
+      return undefined;
+    }
+
     if (msg.type === 'ADD_EVENT') {
       void handleAddOrUpdateEvent(msg.payload.event, msg.payload.targetCalendar)
         .then((res) => sendResponse(res))
-        .catch((err) =>
+        .catch((err) => {
+          const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
-            error: err instanceof Error ? err.message : 'Could not save event to your calendar.',
-          } satisfies SyncEventResponse),
-        );
+            errorCode: classified.code,
+            userMessage: classified.userMessage,
+            error: classified.userMessage,
+          } satisfies SyncEventResponse);
+        });
       return true;
     }
 
     if (msg.type === 'REMOVE_EVENT') {
       void handleRemoveEvent(msg.payload.submissionId)
         .then((res) => sendResponse(res))
-        .catch((err) =>
+        .catch((err) => {
+          const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
-            error: err instanceof Error ? err.message : 'Could not remove event from your calendar.',
-          } satisfies UndoSyncResponse),
-        );
+            error: classified.userMessage,
+          } satisfies UndoSyncResponse);
+        });
       return true;
     }
 
     if (msg.type === 'AUTH_CONNECT') {
       void handleAuthConnect(msg.payload.provider)
         .then((res) => sendResponse(res))
-        .catch((err) =>
+        .catch((err) => {
+          const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
-            error: err instanceof Error ? err.message : 'Sign-in failed. Please try again.',
-          } satisfies AuthConnectResponse),
-        );
+            errorCode: classified.code,
+            userMessage: classified.userMessage,
+            error: classified.userMessage,
+          } satisfies AuthConnectResponse);
+        });
       return true;
     }
 
     if (msg.type === 'AUTH_DISCONNECT') {
       void handleAuthDisconnect(msg.payload.provider)
         .then((res) => sendResponse(res))
-        .catch((err) =>
+        .catch((err) => {
+          const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
-            error: err instanceof Error ? err.message : 'Could not disconnect account.',
-          } satisfies AuthDisconnectResponse),
-        );
+            error: classified.userMessage,
+          } satisfies AuthDisconnectResponse);
+        });
       return true;
     }
 
     if (msg.type === 'FETCH_CALENDARS') {
       void handleFetchCalendars(msg.payload.provider)
         .then((res) => sendResponse(res))
-        .catch((err) =>
+        .catch((err) => {
+          const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
-            error: err instanceof Error ? err.message : 'Could not load your calendars.',
-          } satisfies FetchCalendarsResponse),
-        );
+            error: classified.userMessage,
+          } satisfies FetchCalendarsResponse);
+        });
       return true;
     }
 

@@ -4,6 +4,7 @@ import {
   GoogleCalendarIcon,
   OutlookCalendarIcon,
 } from '@/components/Icons';
+import { OnboardingCard } from '@/components/OnboardingCard';
 import {
   DEFAULT_SETTINGS,
   RECENT_SYNCED_EVENTS_KEY,
@@ -84,9 +85,15 @@ export default function App() {
     void browser.runtime.openOptionsPage();
   };
 
+  const handleDismissOnboarding = async () => {
+    setSettings((prev) => ({ ...prev, onboardingDismissed: true }));
+    await saveSettings({ onboardingDismissed: true });
+  };
+
   const hasConnectedCalendar =
     (settings.googleAuthenticated && settings.googleConnected) ||
     (settings.outlookAuthenticated && settings.outlookConnected);
+  const isAnyAccountLinked = settings.googleAuthenticated || settings.outlookAuthenticated;
 
   return (
     <div className="popup-shell">
@@ -131,6 +138,15 @@ export default function App() {
       </header>
 
       <main className="popup-content">
+        {!settings.onboardingDismissed && (
+          <OnboardingCard
+            variant="popup"
+            showConnectCta={!isAnyAccountLinked}
+            onConnectClick={handleOpenOptions}
+            onDismiss={() => void handleDismissOnboarding()}
+          />
+        )}
+
         <div className="section-heading">
           <span>Recent Synced Events</span>
           <span>{events.length} / 5</span>

@@ -4,10 +4,12 @@ import type {
   ExtractedEvent,
   ProviderTokenRecord,
   ReminderMinutes,
+  SyncErrorCode,
 } from './types';
 
 const OAUTH_TOKENS_KEY = 'oauthTokens';
 const TOKEN_EXPIRY_BUFFER_MS = 60_000;
+const FETCH_TIMEOUT_MS = 12_000;
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_DEFAULT_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -20,6 +22,80 @@ const GOOGLE_SCOPES = [
 
 const MS_GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 const MS_SCOPES = ['Calendars.ReadWrite', 'User.Read', 'offline_access'].join(' ');
+
+export const SYNC_ERROR_MESSAGES: Record<SyncErrorCode, string> = {
+  NOT_CONNECTED:
+    'Calendar account is not connected. Connect your account in Settings first.',
+  ADMIN_CONSENT_BLOCKED:
+    'Your school or organization account blocked calendar access — download the .ics file instead or connect a personal account.',
+  TOKEN_EXPIRED:
+    'Your calendar session expired — reconnect in Settings or download the .ics file now.',
+  NETWORK_OFFLINE:
+    'You appear to be offline — download the .ics file now to add this event manually.',
+  UNKNOWN_SYNC_ERROR:
+    "Couldn't save directly to your calendar right now — download the .ics file instead.",
+};
+
+const ADMIN_CONSENT_PATTERN =
+  /AADSTS65001|AADSTS90094|AADSTS50020|interaction_required|consent_required|access_denied|admin_policy_enforced|org_internal|ErrorAccessDenied|insufficientPermissions/i;
+
+const TOKEN_EXPIRED_PATTERN =
+  /invalid_grant|InvalidAuthenticationToken|AADSTS70000|AADSTS70008|token.*expired|session expired/i;
+
+const NETWORK_ERROR_PATTERN =
+  /failed to fetch|networkerror|network request failed|load failed|err_internet_disconnected|aborted|timeout/i;
+
+export class CalendarSyncError extends Error {
+  readonly code: SyncErrorCode;
+  readonly userMessage: string;
+
+  constructor(code: SyncErrorCode, userMessage?: string) {
+    const resolvedMessage = userMessage ?? SYNC_ERROR_MESSAGES[code];
+    super(resolvedMessage);
+    this.name = 'CalendarSyncError';
+    this.code = code;
+    this.userMessage = resolvedMessage;
+  }
+}
+
+export function classifyCalendarError(
+  err: unknown,
+  httpStatus?: number,
+  rawDetail?: string,
+): CalendarSyncError {
+  if (err instanceof CalendarSyncError) {
+    return err;
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return new CalendarSyncError('NETWORK_OFFLINE');
+  }
+
+  const combinedText = [
+    rawDetail ?? '',
+    err instanceof Error ? err.message : typeof err === 'string' ? err : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (
+    err instanceof TypeError ||
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    NETWORK_ERROR_PATTERN.test(combinedText)
+  ) {
+    return new CalendarSyncError('NETWORK_OFFLINE');
+  }
+
+  if (httpStatus === 403 || ADMIN_CONSENT_PATTERN.test(combinedText)) {
+    return new CalendarSyncError('ADMIN_CONSENT_BLOCKED');
+  }
+
+  if (httpStatus === 401 || TOKEN_EXPIRED_PATTERN.test(combinedText)) {
+    return new CalendarSyncError('TOKEN_EXPIRED');
+  }
+
+  return new CalendarSyncError('UNKNOWN_SYNC_ERROR');
+}
 
 type TokenMap = Partial<Record<CalendarTarget, ProviderTokenRecord>>;
 
@@ -43,6 +119,26 @@ async function derivePkceChallenge(codeVerifier: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest));
 }
 
+async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new CalendarSyncError('NETWORK_OFFLINE');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    throw classifyCalendarError(err);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 function getProviderConfig(provider: CalendarTarget) {
   if (provider === 'google') {
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
@@ -51,8 +147,9 @@ function getProviderConfig(provider: CalendarTarget) {
       GOOGLE_DEFAULT_TOKEN_ENDPOINT;
 
     if (!clientId) {
-      throw new Error(
-        'Google Calendar sign-in is not configured yet. Add VITE_GOOGLE_CLIENT_ID to your .env file and rebuild the extension.',
+      throw new CalendarSyncError(
+        'UNKNOWN_SYNC_ERROR',
+        'Google Calendar sign-in is not configured in this build yet. You can still download the .ics file.',
       );
     }
 
@@ -69,8 +166,9 @@ function getProviderConfig(provider: CalendarTarget) {
   const tenant = (import.meta.env.VITE_MICROSOFT_TENANT_ID ?? '').trim() || 'common';
 
   if (!clientId) {
-    throw new Error(
-      'Microsoft Outlook sign-in is not configured yet. Add VITE_MICROSOFT_CLIENT_ID to your .env file and rebuild the extension.',
+    throw new CalendarSyncError(
+      'UNKNOWN_SYNC_ERROR',
+      'Microsoft Outlook sign-in is not configured in this build yet. You can still download the .ics file.',
     );
   }
 
@@ -120,29 +218,30 @@ interface OAuthTokenResponse {
   error_description?: string;
 }
 
-async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+async function extractRawErrorText(response: Response): Promise<string> {
   try {
     const json = (await response.json()) as {
-      error?: string | { message?: string };
+      error?: string | { code?: string; message?: string };
       error_description?: string;
       message?: string;
     };
-    if (typeof json.error_description === 'string' && json.error_description) {
-      return json.error_description;
+    const parts: string[] = [];
+    if (typeof json.error === 'string') parts.push(json.error);
+    if (typeof json.error === 'object' && json.error) {
+      if (json.error.code) parts.push(json.error.code);
+      if (json.error.message) parts.push(json.error.message);
     }
-    if (typeof json.error === 'object' && json.error?.message) {
-      return json.error.message;
-    }
-    if (typeof json.message === 'string' && json.message) {
-      return json.message;
-    }
-    if (typeof json.error === 'string' && json.error) {
-      return json.error;
-    }
+    if (json.error_description) parts.push(json.error_description);
+    if (json.message) parts.push(json.message);
+    return parts.join(' ');
   } catch {
-    // Ignore non-JSON bodies
+    return '';
   }
-  return `${fallback} (HTTP ${response.status})`;
+}
+
+async function throwClassifiedHttpError(response: Response): Promise<never> {
+  const detail = await extractRawErrorText(response);
+  throw classifyCalendarError(null, response.status, detail);
 }
 
 async function exchangeAuthCodeForTokens(
@@ -159,20 +258,23 @@ async function exchangeAuthCodeForTokens(
     code_verifier: codeVerifier,
   });
 
-  const response = await fetch(config.tokenEndpoint, {
+  const response = await safeFetch(config.tokenEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
 
   if (!response.ok) {
-    const msg = await parseErrorMessage(response, 'Sign-in failed while exchanging auth code');
-    throw new Error(msg);
+    await throwClassifiedHttpError(response);
   }
 
   const payload = (await response.json()) as OAuthTokenResponse;
   if (!payload.access_token) {
-    throw new Error(payload.error_description || 'No access token returned by provider.');
+    throw classifyCalendarError(
+      null,
+      response.status,
+      `${payload.error ?? ''} ${payload.error_description ?? ''}`,
+    );
   }
 
   const expiresInSec = Number(payload.expires_in ?? 3600);
@@ -189,9 +291,7 @@ export async function refreshProviderToken(
   const existing = await getStoredToken(provider);
   if (!existing?.refreshToken) {
     await clearProviderToken(provider);
-    throw new Error(
-      `Your ${provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'} session expired. Please reconnect in Settings.`,
-    );
+    throw new CalendarSyncError('TOKEN_EXPIRED');
   }
 
   const config = getProviderConfig(provider);
@@ -205,23 +305,26 @@ export async function refreshProviderToken(
     body.set('scope', config.scopes);
   }
 
-  const response = await fetch(config.tokenEndpoint, {
+  const response = await safeFetch(config.tokenEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
 
   if (!response.ok) {
+    const detail = await extractRawErrorText(response);
     await clearProviderToken(provider);
-    throw new Error(
-      `Your ${provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'} session expired. Please reconnect in Settings.`,
-    );
+    const classified = classifyCalendarError(null, response.status, detail);
+    if (classified.code === 'ADMIN_CONSENT_BLOCKED' || classified.code === 'NETWORK_OFFLINE') {
+      throw classified;
+    }
+    throw new CalendarSyncError('TOKEN_EXPIRED');
   }
 
   const payload = (await response.json()) as OAuthTokenResponse;
   if (!payload.access_token) {
     await clearProviderToken(provider);
-    throw new Error('Could not refresh calendar access token. Please reconnect in Settings.');
+    throw new CalendarSyncError('TOKEN_EXPIRED');
   }
 
   const expiresInSec = Number(payload.expires_in ?? 3600);
@@ -239,7 +342,8 @@ export async function refreshProviderToken(
 async function getValidAccessToken(provider: CalendarTarget): Promise<string> {
   const record = await getStoredToken(provider);
   if (!record) {
-    throw new Error(
+    throw new CalendarSyncError(
+      'NOT_CONNECTED',
       `${provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'} is not connected. Connect your account in Settings first.`,
     );
   }
@@ -272,7 +376,7 @@ async function authorizedFetch(
     return headers;
   };
 
-  let response = await fetch(url, {
+  let response = await safeFetch(url, {
     ...init,
     headers: buildHeaders(token),
   });
@@ -280,10 +384,15 @@ async function authorizedFetch(
   if (response.status === 401) {
     const refreshed = await refreshProviderToken(provider);
     token = refreshed.accessToken;
-    response = await fetch(url, {
+    response = await safeFetch(url, {
       ...init,
       headers: buildHeaders(token),
     });
+
+    if (response.status === 401) {
+      await clearProviderToken(provider);
+      throw new CalendarSyncError('TOKEN_EXPIRED');
+    }
   }
 
   return response;
@@ -296,6 +405,10 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
   userEmail: string;
   calendars: CalendarListItem[];
 }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new CalendarSyncError('NETWORK_OFFLINE');
+  }
+
   const config = getProviderConfig(provider);
   const codeVerifier = generateRandomBase64Url(64);
   const codeChallenge = await derivePkceChallenge(codeVerifier);
@@ -320,35 +433,50 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
   }
 
   const authUrl = `${config.authEndpoint}?${authParams.toString()}`;
-  const redirectResponseUrl = await browser.identity.launchWebAuthFlow({
-    url: authUrl,
-    interactive: true,
-  });
+  let redirectResponseUrl: string | undefined;
+
+  try {
+    redirectResponseUrl = await browser.identity.launchWebAuthFlow({
+      url: authUrl,
+      interactive: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/canceled|cancelled|did not approve/i.test(msg)) {
+      throw new CalendarSyncError(
+        'UNKNOWN_SYNC_ERROR',
+        'Sign-in was cancelled. You can reconnect anytime in Settings.',
+      );
+    }
+    throw classifyCalendarError(err);
+  }
 
   if (!redirectResponseUrl) {
-    throw new Error('Sign-in was cancelled.');
+    throw new CalendarSyncError(
+      'UNKNOWN_SYNC_ERROR',
+      'Sign-in was cancelled. You can reconnect anytime in Settings.',
+    );
   }
 
   const parsedCallback = new URL(redirectResponseUrl);
   const callbackError = parsedCallback.searchParams.get('error');
+  const callbackErrorDesc = parsedCallback.searchParams.get('error_description') ?? '';
   if (callbackError) {
-    const desc = parsedCallback.searchParams.get('error_description') || callbackError;
-    throw new Error(`Sign-in declined: ${desc}`);
+    throw classifyCalendarError(null, undefined, `${callbackError} ${callbackErrorDesc}`);
   }
 
   const returnedState = parsedCallback.searchParams.get('state');
   const authCode = parsedCallback.searchParams.get('code');
 
-  if (!returnedState || returnedState !== state) {
-    throw new Error('Sign-in verification failed (state mismatch). Please try again.');
-  }
-  if (!authCode) {
-    throw new Error('No authorization code was returned. Please try again.');
+  if (!returnedState || returnedState !== state || !authCode) {
+    throw new CalendarSyncError(
+      'UNKNOWN_SYNC_ERROR',
+      'Sign-in verification could not be completed. Please try again.',
+    );
   }
 
   const tokenResult = await exchangeAuthCodeForTokens(provider, authCode, codeVerifier);
 
-  // Temporarily persist token so listCalendars & profile lookup can use authorizedFetch
   await saveProviderToken({
     provider,
     accessToken: tokenResult.accessToken,
@@ -376,7 +504,7 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
     return { userEmail, calendars };
   } catch (err) {
     await clearProviderToken(provider);
-    throw err;
+    throw classifyCalendarError(err);
   }
 }
 
@@ -386,7 +514,7 @@ export async function disconnectCalendarProvider(provider: CalendarTarget): Prom
 
   if (provider === 'google' && existing?.accessToken) {
     try {
-      await fetch(
+      await safeFetch(
         `${GOOGLE_REVOKE_ENDPOINT}?token=${encodeURIComponent(existing.refreshToken || existing.accessToken)}`,
         { method: 'POST' },
       );
@@ -408,6 +536,8 @@ async function fetchUserEmail(provider: CalendarTarget): Promise<string> {
         return json.id;
       }
       if (json.summary) return json.summary;
+    } else if (response.status === 403) {
+      await throwClassifiedHttpError(response);
     }
     return 'Google Account';
   }
@@ -419,6 +549,8 @@ async function fetchUserEmail(provider: CalendarTarget): Promise<string> {
   if (response.ok) {
     const json = (await response.json()) as { mail?: string; userPrincipalName?: string };
     return json.mail || json.userPrincipalName || 'Microsoft Account';
+  } else if (response.status === 403) {
+    await throwClassifiedHttpError(response);
   }
   return 'Microsoft Account';
 }
@@ -430,7 +562,7 @@ export async function listCalendars(provider: CalendarTarget): Promise<CalendarL
       `${GOOGLE_CALENDAR_BASE}/users/me/calendarList?minAccessRole=writer`,
     );
     if (!response.ok) {
-      throw new Error(await parseErrorMessage(response, 'Could not load Google calendars'));
+      await throwClassifiedHttpError(response);
     }
 
     const json = (await response.json()) as {
@@ -456,7 +588,7 @@ export async function listCalendars(provider: CalendarTarget): Promise<CalendarL
     `${MS_GRAPH_BASE}/me/calendars?$select=id,name,isDefaultCalendar,canEdit`,
   );
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response, 'Could not load Outlook calendars'));
+    await throwClassifiedHttpError(response);
   }
 
   const json = (await response.json()) as {
@@ -629,7 +761,7 @@ export async function createRemoteCalendarEvent(
     });
 
     if (!response.ok) {
-      throw new Error(await parseErrorMessage(response, 'Could not add event to Google Calendar'));
+      await throwClassifiedHttpError(response);
     }
 
     const created = (await response.json()) as { id?: string; htmlLink?: string };
@@ -650,7 +782,7 @@ export async function createRemoteCalendarEvent(
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response, 'Could not add event to Outlook Calendar'));
+    await throwClassifiedHttpError(response);
   }
 
   const created = (await response.json()) as { id?: string; webLink?: string };
@@ -677,7 +809,7 @@ export async function updateRemoteCalendarEvent(
     });
 
     if (!response.ok) {
-      throw new Error(await parseErrorMessage(response, 'Could not update Google Calendar event'));
+      await throwClassifiedHttpError(response);
     }
 
     const updated = (await response.json()) as { id?: string; htmlLink?: string };
@@ -698,7 +830,7 @@ export async function updateRemoteCalendarEvent(
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response, 'Could not update Outlook Calendar event'));
+    await throwClassifiedHttpError(response);
   }
 
   const updated = (await response.json()) as { id?: string; webLink?: string };
@@ -724,13 +856,7 @@ export async function deleteRemoteCalendarEvent(
 
   const response = await authorizedFetch(provider, endpoint, { method: 'DELETE' });
 
-  // 204 No Content, 404 Not Found, and 410 Gone all mean the event is no longer on the calendar
   if (!response.ok && response.status !== 404 && response.status !== 410) {
-    throw new Error(
-      await parseErrorMessage(
-        response,
-        `Could not remove event from ${provider === 'google' ? 'Google' : 'Outlook'} Calendar`,
-      ),
-    );
+    await throwClassifiedHttpError(response);
   }
 }

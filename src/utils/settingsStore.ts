@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   preferredCalendar: 'google',
   reviewBeforeSaving: false,
   defaultReminderMinutes: null,
+  onboardingDismissed: false,
 };
 
 export async function loadSettings(): Promise<UserSettings> {
