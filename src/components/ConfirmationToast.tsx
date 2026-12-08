@@ -227,6 +227,16 @@ export function ConfirmationToast({
       })) as SyncEventResponse | undefined;
 
       if (response?.success) {
+        const triggerMode = reviewBeforeSaving || hasSavedOnce ? 'manual' : 'auto';
+        console.log(`[Form2Cal] Event added to ${target} calendar (${triggerMode}):`, {
+          title: payloadEvent.title,
+          eventCategory: payloadEvent.eventCategory,
+          startISO: payloadEvent.startISO,
+          endISO: payloadEvent.endISO,
+          location: payloadEvent.location,
+          targetCalendar: target,
+          calendarUrl: response.syncedEvent?.calendarUrl ?? null,
+        });
         setHasSavedOnce(true);
         setPreviousCompactState('saved');
         setViewState('saved');
@@ -278,6 +288,10 @@ export function ConfirmationToast({
         type: 'REMOVE_EVENT',
         payload: { submissionId: event.submissionId },
       }) as Promise<UndoSyncResponse>);
+      console.log('[Form2Cal] Event removed from calendar (Undo):', {
+        submissionId: event.submissionId,
+        title: title.trim() || event.title,
+      });
       setHasSavedOnce(false);
       setPreviousCompactState('removed');
       setViewState('removed');

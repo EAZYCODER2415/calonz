@@ -39,6 +39,7 @@ async function handleAddOrUpdateEvent(
   const previousSynced = existingList.find((item) => item.submissionId === event.submissionId);
 
   let remoteResult: { remoteEventId: string; calendarUrl: string };
+  let isUpdate = false;
 
   if (
     previousSynced &&
@@ -46,6 +47,7 @@ async function handleAddOrUpdateEvent(
     previousSynced.targetCalendar === targetCalendar &&
     previousSynced.calendarId === calendarId
   ) {
+    isUpdate = true;
     remoteResult = await updateRemoteCalendarEvent(
       targetCalendar,
       calendarId,
@@ -96,7 +98,25 @@ async function handleAddOrUpdateEvent(
 
   const deduped = existingList.filter((item) => item.submissionId !== syncedEvent.submissionId);
   const updated = [syncedEvent, ...deduped].slice(0, MAX_RECENT_SYNCED_EVENTS);
-  await browser.storage.local.set({ [RECENT_SYNCED_EVENTS_KEY]: updated });
+  await browser.storage.local.set({
+    [RECENT_SYNCED_EVENTS_KEY]: updated,
+    pendingEvent: {
+      ...event,
+      consumed: true,
+      consumedAt: syncedEvent.syncedAt,
+    },
+  });
+
+  console.log('[Form2Cal] Calendar event synced:', {
+    action: isUpdate ? 'updated' : 'created',
+    title: syncedEvent.title,
+    eventCategory: syncedEvent.eventCategory,
+    targetCalendar: syncedEvent.targetCalendar,
+    calendarId: syncedEvent.calendarId,
+    startISO: syncedEvent.startISO,
+    endISO: syncedEvent.endISO,
+    syncedAt: syncedEvent.syncedAt,
+  });
 
   return {
     success: true,
@@ -118,6 +138,13 @@ async function handleRemoveEvent(submissionId: string): Promise<UndoSyncResponse
 
   const updated = existing.filter((item) => item.submissionId !== submissionId);
   await browser.storage.local.set({ [RECENT_SYNCED_EVENTS_KEY]: updated });
+
+  console.log('[Form2Cal] Calendar event removed (Undo):', {
+    submissionId,
+    title: target?.title ?? null,
+    targetCalendar: target?.targetCalendar ?? null,
+  });
+
   return { success: true };
 }
 
