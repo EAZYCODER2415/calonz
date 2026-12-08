@@ -224,7 +224,9 @@ async function safeFetch(
 function getProviderConfig(provider: CalendarTarget) {
   if (provider === 'google') {
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
-    const proxyUrl = (import.meta.env.VITE_GOOGLE_TOKEN_PROXY_URL ?? '').trim();
+    const rawProxyUrl = (import.meta.env.VITE_GOOGLE_TOKEN_PROXY_URL ?? '').trim();
+    // Never treat a virtual *.chromiumapp.org OAuth redirect URI as an HTTP token proxy server
+    const proxyUrl = /\.chromiumapp\.org\b/i.test(rawProxyUrl) ? '' : rawProxyUrl;
     const tokenEndpoint = proxyUrl || GOOGLE_DEFAULT_TOKEN_ENDPOINT;
 
     if (!clientId) {
