@@ -7,7 +7,13 @@ export default defineConfig({
   manifest: {
     name: 'Form2Cal',
     description:
-      'Detect event-registration forms on Google Forms and Microsoft Forms and capture structured event details.',
-    permissions: ['storage'],
+      'Automatically add workshops, hackathons, and campus events from Google Forms and Microsoft Forms to your calendar.',
+    permissions: ['storage', 'identity'],
+    host_permissions: [
+      'https://oauth2.googleapis.com/*',
+      'https://www.googleapis.com/*',
+      'https://login.microsoftonline.com/*',
+      'https://graph.microsoft.com/*',
+    ],
   },
 });

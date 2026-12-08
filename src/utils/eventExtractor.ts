@@ -1,11 +1,31 @@
 import type * as chrono from 'chrono-node';
 import { findConfidentChronoMatches, isNonEventDateQuestion } from './eventGatekeeper';
-import type { ExtractedEvent, FormSnapshot, GatekeeperResult } from './types';
+import { getCanonicalFormUrl } from './platformDetector';
+import type { EventCategory, ExtractedEvent, FormSnapshot, GatekeeperResult } from './types';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 const EXTENDED_DURATION_EVENT_RE = /\b(workshops?|hackathons?)\b/i;
+
+const CATEGORY_RULES: Array<{ category: EventCategory; regex: RegExp }> = [
+  {
+    category: 'Hackathon',
+    regex: /\b(hackathons?|hack\s*day|datathons?|ideathons?|makeathons?|buildathons?|code\s*jam)\b/i,
+  },
+  {
+    category: 'Workshop',
+    regex: /\b(workshops?|bootcamps?|hands-?on|lab\s*session|tutorials?|coding\s*clinic|training\s*session)\b/i,
+  },
+  {
+    category: 'Networking / Mixer',
+    regex: /\b(networking|mixers?|social\s*(?:night|mixer|event)|fireside\s*chat|coffee\s*chat|meet\s*(?:&|and)\s*greet|meetups?|welcome\s*tea|recruitment\s*tea|orientation)\b/i,
+  },
+  {
+    category: 'Seminar',
+    regex: /\b(seminars?|webinars?|symposiums?|colloquiums?|lectures?|panel\s*(?:talk|discussion)?|tech\s*talks?|guest\s*talks?|info\s*sessions?|conferences?|talks?)\b/i,
+  },
+];
 
 const TRACK_QUESTION_LABEL_RE =
   /\b(track|session|time\s*slot|timeslot|slot|workshop|topic|stream|breakout|cohort|panel)\b/i;
@@ -319,11 +339,35 @@ function resolveDateTimeRange(
   };
 }
 
+function classifyEventCategory(
+  snapshot: FormSnapshot,
+  selectedOptions: string[],
+): EventCategory {
+  // Check title first, then selected session/track, then form description so the primary event
+  // type wins even if a workshop mentions "networking afterwards" in the footer.
+  const tiers = [
+    snapshot.title,
+    selectedOptions.join(' '),
+    snapshot.description,
+  ].filter(Boolean);
+
+  for (const tier of tiers) {
+    for (const rule of CATEGORY_RULES) {
+      if (rule.regex.test(tier)) {
+        return rule.category;
+      }
+    }
+  }
+
+  return 'Event';
+}
+
 function buildEventDescription(
   snapshot: FormSnapshot,
   title: string,
   matchedSelectedOption: string | null,
-): string | null {
+  canonicalUrl: string,
+): string {
   const normalizedTitle = title.toLowerCase().trim();
   const trackLines: string[] = [];
   const seen = new Set<string>();
@@ -356,7 +400,12 @@ function buildEventDescription(
     parts.push(snapshot.description.trim());
   }
 
-  return parts.length > 0 ? parts.join('\n\n') : null;
+  const sourceLine = `Registered via: ${canonicalUrl}`;
+  if (!parts.some((p) => p.includes(canonicalUrl))) {
+    parts.push(sourceLine);
+  }
+
+  return parts.join('\n\n');
 }
 
 function cleanLocationValue(raw: string): string {
@@ -445,12 +494,20 @@ export function extractEvent(
   submissionId: string = generateSubmissionId(),
 ): ExtractedEvent {
   const title = snapshot.title || 'Untitled Event';
+  const canonicalUrl = getCanonicalFormUrl(snapshot.platform, snapshot.url);
+  const selectedOptions = snapshot.questions.flatMap((q) => q.selectedOptions);
   const temporal = resolveDateTimeRange(snapshot, referenceDate);
 
   return {
     submissionId,
     title,
-    description: buildEventDescription(snapshot, title, temporal.matchedSelectedOption),
+    eventCategory: classifyEventCategory(snapshot, selectedOptions),
+    description: buildEventDescription(
+      snapshot,
+      title,
+      temporal.matchedSelectedOption,
+      canonicalUrl,
+    ),
     startISO: temporal.startISO,
     endISO: temporal.endISO,
     isAllDay: temporal.isAllDay,
@@ -458,7 +515,7 @@ export function extractEvent(
     location: extractLocation(snapshot),
     organizerContact: extractOrganizerContact(snapshot),
     sourcePlatform: snapshot.platform,
-    sourceUrl: snapshot.url,
+    sourceUrl: canonicalUrl,
     confidenceScore: gatekeeper.confidenceScore,
     extractedAt: new Date().toISOString(),
   };

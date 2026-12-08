@@ -1,5 +1,46 @@
 export type FormPlatform = 'google-forms' | 'microsoft-forms';
 
+export type CalendarTarget = 'google' | 'outlook';
+
+export type EventCategory =
+  | 'Hackathon'
+  | 'Workshop'
+  | 'Networking / Mixer'
+  | 'Seminar'
+  | 'Event';
+
+export type ReminderMinutes = 15 | 30 | 60 | null;
+
+export interface CalendarListItem {
+  id: string;
+  summary: string;
+  primary?: boolean;
+}
+
+export interface ProviderTokenRecord {
+  provider: CalendarTarget;
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: number;
+  userEmail: string;
+  connectedAt: string;
+}
+
+export interface UserSettings {
+  enabled: boolean;
+  googleAuthenticated: boolean;
+  googleAccountEmail?: string;
+  googleConnected: boolean;
+  googleCalendarId: string;
+  outlookAuthenticated: boolean;
+  outlookAccountEmail?: string;
+  outlookConnected: boolean;
+  outlookCalendarId: string;
+  preferredCalendar: CalendarTarget;
+  reviewBeforeSaving: boolean;
+  defaultReminderMinutes: ReminderMinutes;
+}
+
 export interface FormQuestionSnapshot {
   label: string;
   description: string;
@@ -46,6 +87,7 @@ export interface GatekeeperResult {
 export interface ExtractedEvent {
   submissionId: string;
   title: string;
+  eventCategory: EventCategory;
   description: string | null;
   startISO: string | null;
   endISO: string | null;
@@ -68,4 +110,106 @@ export interface SessionDraftRecord {
   formKey: string;
   snapshot: FormSnapshot;
   updatedAt: string;
+}
+
+export interface SyncedCalendarEvent {
+  id: string;
+  remoteEventId: string;
+  calendarId: string;
+  submissionId: string;
+  title: string;
+  eventCategory: EventCategory;
+  description: string | null;
+  startISO: string | null;
+  endISO: string | null;
+  isAllDay: boolean;
+  timezone: string;
+  location: string | null;
+  sourcePlatform: FormPlatform;
+  sourceUrl: string;
+  targetCalendar: CalendarTarget;
+  calendarUrl: string;
+  syncedAt: string;
+}
+
+export type Form2CalMessage =
+  | {
+      type: 'ADD_EVENT';
+      payload: {
+        event: ExtractedEvent;
+        targetCalendar: CalendarTarget;
+      };
+    }
+  | {
+      type: 'REMOVE_EVENT';
+      payload: {
+        submissionId: string;
+      };
+    }
+  | {
+      type: 'AUTH_CONNECT';
+      payload: {
+        provider: CalendarTarget;
+      };
+    }
+  | {
+      type: 'AUTH_DISCONNECT';
+      payload: {
+        provider: CalendarTarget;
+      };
+    }
+  | {
+      type: 'FETCH_CALENDARS';
+      payload: {
+        provider: CalendarTarget;
+      };
+    }
+  | {
+      type: 'FORM2CAL_GET_TAB_STATUS';
+    }
+  | {
+      type: 'FORM2CAL_PREVIEW_DRAFT';
+    };
+
+export interface SyncEventResponse {
+  success: boolean;
+  syncedEvent?: SyncedCalendarEvent;
+  error?: string;
+}
+
+export interface UndoSyncResponse {
+  success: boolean;
+  error?: string;
+}
+
+export interface AuthConnectResponse {
+  success: boolean;
+  userEmail?: string;
+  calendars?: CalendarListItem[];
+  error?: string;
+}
+
+export interface AuthDisconnectResponse {
+  success: boolean;
+  error?: string;
+}
+
+export interface FetchCalendarsResponse {
+  success: boolean;
+  calendars?: CalendarListItem[];
+  error?: string;
+}
+
+export interface TabStatusResponse {
+  onSupportedForm: boolean;
+  platform: FormPlatform | null;
+  isTracking: boolean;
+  hasDraft: boolean;
+  eventTitle?: string;
+  confidenceScore?: number;
+}
+
+export interface PreviewDraftResponse {
+  success: boolean;
+  message?: string;
 }

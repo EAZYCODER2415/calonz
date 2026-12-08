@@ -68,21 +68,33 @@ export function isConfirmationPage(
 ): boolean {
   if (platform === 'google-forms') {
     const hasQuestions = doc.querySelectorAll('div[role="listitem"]').length > 0;
-    const isFormResponsePath = /\/formResponse(\?|$|\/)/i.test(url);
-    if (isFormResponsePath && !hasQuestions) {
-      return true;
+    const hasInteractiveControls = Boolean(
+      doc.querySelector('input:not([type="hidden"]), textarea, [role="radio"], [role="checkbox"], [role="listbox"]'),
+    );
+    const hasFormNavButton = Array.from(doc.querySelectorAll('div[role="button"], button')).some(
+      (btn) => {
+        const text = (btn.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const aria = (btn.getAttribute('aria-label') ?? '').trim();
+        return /^(submit|next|back|continue|start(\s+now)?)$/i.test(text) ||
+          /^(submit|next|back|continue|start(\s+now)?)$/i.test(aria);
+      },
+    );
+
+    // Multi-page Google Forms render subsequent sections on /formResponse with Next/Submit buttons
+    if (hasQuestions || hasInteractiveControls || hasFormNavButton) {
+      return false;
     }
 
+    const isFormResponsePath = /\/formResponse(\?|$|\/)/i.test(url);
     const bodyText = doc.body?.innerText ?? '';
     if (
-      !hasQuestions &&
       /your response has been recorded|you've already responded|no longer accepting responses/i.test(
         bodyText,
       )
     ) {
       return true;
     }
-    return false;
+    return isFormResponsePath && bodyText.trim().length > 0;
   }
 
   if (platform === 'microsoft-forms') {
@@ -158,3 +170,47 @@ export function getCanonicalFormKey(
 }
 
 export const getFormSessionKey = getCanonicalFormKey;
+
+/**
+ * Normalize a Google Forms or Microsoft Forms URL into a clean, shareable canonical form URL
+ * (stripping /formResponse, tracking query params, and section hashes) so users can trace any
+ * saved calendar event directly back to the original registration form.
+ */
+export function getCanonicalFormUrl(
+  platform: FormPlatform,
+  url: string = window.location.href,
+): string {
+  try {
+    const parsed = new URL(url);
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+
+    if (platform === 'google-forms') {
+      const publicMatch = /\/forms\/d\/e\/([^/]+)/i.exec(cleanPath);
+      if (publicMatch?.[1]) {
+        return `https://docs.google.com/forms/d/e/${publicMatch[1]}/viewform`;
+      }
+      const directMatch = /\/forms\/d\/([^/]+)/i.exec(cleanPath);
+      if (directMatch?.[1]) {
+        return `https://docs.google.com/forms/d/${directMatch[1]}/viewform`;
+      }
+      const normalizedPath = cleanPath.replace(/\/formResponse$/i, '/viewform');
+      return `${parsed.origin}${normalizedPath}`;
+    }
+
+    if (platform === 'microsoft-forms') {
+      const formId = parsed.searchParams.get('id');
+      if (formId) {
+        return `${parsed.origin}/Pages/ResponsePage.aspx?id=${encodeURIComponent(formId)}`;
+      }
+      const shortMatch = /\/r\/([^/]+)/i.exec(cleanPath);
+      if (shortMatch?.[1]) {
+        return `${parsed.origin}/r/${shortMatch[1]}`;
+      }
+      return `${parsed.origin}${cleanPath}`;
+    }
+
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return url;
+  }
+}

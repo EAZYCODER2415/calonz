@@ -7,18 +7,27 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build Outputs
 node_modules
+dist
+dist-ssr
 .output
+.wxt
 stats.html
 stats-*.json
-.wxt
 web-ext.config.ts
 
-# Editor directories and files
+# Environment Variables (never commit OAuth keys or secrets)
+.env
+.env.*
+!.env.example
+
+# Editor & OS files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj

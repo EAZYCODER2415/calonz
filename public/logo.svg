@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="f2c-arrow" x1="48" y1="32" x2="96" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B63F6" />
+      <stop offset="55%" stop-color="#22B8FF" />
+      <stop offset="100%" stop-color="#3AF4FF" />
+    </linearGradient>
+    <linearGradient id="f2c-cal" x1="62" y1="54" x2="112" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3D72FF" />
+      <stop offset="50%" stop-color="#239BFF" />
+      <stop offset="100%" stop-color="#21C6FF" />
+    </linearGradient>
+    <linearGradient id="f2c-bar" x1="34" y1="52" x2="54" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5B5CEB" />
+      <stop offset="100%" stop-color="#5376F8" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="#0E1535" />
+  <!-- Document card -->
+  <path
+    d="M24 30C24 25.5817 27.5817 22 32 22H46L60 36V76C60 80.4183 56.4183 84 52 84H32C27.5817 84 24 80.4183 24 76V30Z"
+    fill="#F8FAFF"
+  />
+  <path d="M46 22L60 36H50C47.7909 36 46 34.2091 46 32V22Z" fill="#8B8FF8" />
+  <!-- Bullet rows -->
+  <circle cx="32.5" cy="49" r="3.4" fill="#5947D9" />
+  <rect x="39" y="46.2" width="15" height="5.6" rx="2.8" fill="url(#f2c-bar)" />
+  <circle cx="32.5" cy="60.5" r="3.4" fill="#5947D9" />
+  <rect x="39" y="57.7" width="15" height="5.6" rx="2.8" fill="url(#f2c-bar)" />
+  <circle cx="32.5" cy="72" r="3.4" fill="#5947D9" />
+  <rect x="39" y="69.2" width="11.5" height="5.6" rx="2.8" fill="url(#f2c-bar)" />
+  <!-- Curved transfer arrow -->
+  <path
+    d="M52 29C67 18 89 24 95 44"
+    stroke="url(#f2c-arrow)"
+    stroke-width="8.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M84 40.5L96.2 46.5L101.2 34"
+    stroke="#38F2FF"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Calendar frame -->
+  <rect x="64" y="54" width="44" height="50" rx="10" fill="url(#f2c-cal)" />
+  <rect x="68" y="68" width="36" height="31.5" rx="5.5" fill="#F8FAFF" />
+  <!-- Calendar rings -->
+  <rect x="74" y="48" width="6" height="12" rx="3" fill="#F8FAFF" stroke="#0E1535" stroke-width="2" />
+  <rect x="92" y="48" width="6" height="12" rx="3" fill="#F8FAFF" stroke="#0E1535" stroke-width="2" />
+  <!-- Calendar grid cells -->
+  <rect x="72" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+  <rect x="82.2" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+  <rect x="92.4" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#BCD6FA" />
+  <rect x="72" y="83" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+  <rect x="82.2" y="83" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+  <!-- Checkmark -->
+  <path
+    d="M90.5 89.2L94.4 93L101.5 84.5"
+    stroke="#2563EB"
+    stroke-width="4.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
