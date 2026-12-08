@@ -221,6 +221,10 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
+          console.warn('[Form2Cal Background] ADD_EVENT failed:', {
+            code: classified.code,
+            message: classified.userMessage,
+          });
           sendResponse({
             success: false,
             errorCode: classified.code,
@@ -236,6 +240,10 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
+          console.warn('[Form2Cal Background] REMOVE_EVENT failed:', {
+            code: classified.code,
+            message: classified.userMessage,
+          });
           sendResponse({
             success: false,
             error: classified.userMessage,
@@ -249,6 +257,11 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
+          console.warn('[Form2Cal Background] AUTH_CONNECT failed:', {
+            provider: msg.payload.provider,
+            code: classified.code,
+            message: classified.userMessage,
+          });
           sendResponse({
             success: false,
             errorCode: classified.code,

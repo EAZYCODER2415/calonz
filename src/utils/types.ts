@@ -13,6 +13,7 @@ export type ReminderMinutes = 15 | 30 | 60 | null;
 
 export type SyncErrorCode =
   | 'NOT_CONNECTED'
+  | 'AUTH_EXCHANGE_FAILED'
   | 'ADMIN_CONSENT_BLOCKED'
   | 'TOKEN_EXPIRED'
   | 'NETWORK_OFFLINE'
