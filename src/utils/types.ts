@@ -19,10 +19,17 @@ export type SyncErrorCode =
   | 'NETWORK_OFFLINE'
   | 'UNKNOWN_SYNC_ERROR';
 
+export type CalendarListGroup = 'my' | 'other';
+
 export interface CalendarListItem {
   id: string;
   summary: string;
   primary?: boolean;
+  group: CalendarListGroup;
+  groupName?: string;
+  canWrite: boolean;
+  accessRole?: string;
+  backgroundColor?: string;
 }
 
 export interface ProviderTokenRecord {

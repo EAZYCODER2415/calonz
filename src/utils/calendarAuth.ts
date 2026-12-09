@@ -8,8 +8,10 @@ import type {
 } from './types';
 
 const OAUTH_TOKENS_KEY = 'oauthTokens';
+const CACHED_CALENDARS_KEY = 'cachedCalendars';
 const TOKEN_EXPIRY_BUFFER_MS = 60_000;
 const FETCH_TIMEOUT_MS = 12_000;
+const MAX_CALENDAR_PAGES = 5;
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_DEFAULT_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -786,10 +788,7 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
   });
 
   try {
-    const [userEmail, calendars] = await Promise.all([
-      fetchUserEmail(provider),
-      listCalendars(provider),
-    ]);
+    const userEmail = await fetchUserEmail(provider);
 
     await saveProviderToken({
       provider,
@@ -800,6 +799,7 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
       connectedAt: new Date().toISOString(),
     });
 
+    const calendars = await listCalendars(provider);
     return { userEmail, calendars };
   } catch (err) {
     await clearProviderToken(provider);
@@ -810,6 +810,7 @@ export async function connectCalendarProvider(provider: CalendarTarget): Promise
 export async function disconnectCalendarProvider(provider: CalendarTarget): Promise<void> {
   const existing = await getStoredToken(provider);
   await clearProviderToken(provider);
+  await clearCachedCalendars(provider);
 
   if (provider === 'google' && existing?.accessToken) {
     try {
@@ -858,60 +859,288 @@ async function fetchUserEmail(provider: CalendarTarget): Promise<string> {
   return 'Microsoft Account';
 }
 
-export async function listCalendars(provider: CalendarTarget): Promise<CalendarListItem[]> {
-  if (provider === 'google') {
+async function saveCachedCalendars(
+  provider: CalendarTarget,
+  calendars: CalendarListItem[],
+): Promise<void> {
+  try {
+    const data = await browser.storage.local.get(CACHED_CALENDARS_KEY);
+    const map = (data[CACHED_CALENDARS_KEY] as Partial<Record<CalendarTarget, CalendarListItem[]>> | undefined) ?? {};
+    await browser.storage.local.set({
+      [CACHED_CALENDARS_KEY]: {
+        ...map,
+        [provider]: calendars,
+      },
+    });
+  } catch {
+    // Non-fatal cache write error
+  }
+}
+
+async function clearCachedCalendars(provider: CalendarTarget): Promise<void> {
+  try {
+    const data = await browser.storage.local.get(CACHED_CALENDARS_KEY);
+    const map = (data[CACHED_CALENDARS_KEY] as Partial<Record<CalendarTarget, CalendarListItem[]>> | undefined) ?? {};
+    const next = { ...map };
+    delete next[provider];
+    await browser.storage.local.set({ [CACHED_CALENDARS_KEY]: next });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function loadCachedCalendars(
+  provider: CalendarTarget,
+): Promise<CalendarListItem[]> {
+  try {
+    const data = await browser.storage.local.get(CACHED_CALENDARS_KEY);
+    const map = data[CACHED_CALENDARS_KEY] as Partial<Record<CalendarTarget, CalendarListItem[]>> | undefined;
+    const list = map?.[provider];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function sortCalendarItems(items: CalendarListItem[]): CalendarListItem[] {
+  return [...items].sort((a, b) => {
+    if (Boolean(a.primary) !== Boolean(b.primary)) {
+      return a.primary ? -1 : 1;
+    }
+    if (a.group !== b.group) {
+      return a.group === 'my' ? -1 : 1;
+    }
+    if (a.canWrite !== b.canWrite) {
+      return a.canWrite ? -1 : 1;
+    }
+    return a.summary.localeCompare(b.summary);
+  });
+}
+
+async function listGoogleCalendars(): Promise<CalendarListItem[]> {
+  const byId = new Map<string, CalendarListItem>();
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < MAX_CALENDAR_PAGES; page++) {
+    const params = new URLSearchParams({
+      maxResults: '250',
+      showHidden: 'false',
+    });
+    if (pageToken) {
+      params.set('pageToken', pageToken);
+    }
+
     const response = await authorizedFetch(
       'list_calendars',
       'google',
-      `${GOOGLE_CALENDAR_BASE}/users/me/calendarList?minAccessRole=writer`,
+      `${GOOGLE_CALENDAR_BASE}/users/me/calendarList?${params.toString()}`,
     );
     if (!response.ok) {
       await throwClassifiedHttpError('list_calendars', 'google', response, true);
     }
 
     const json = (await response.json()) as {
-      items?: Array<{ id?: string; summary?: string; primary?: boolean }>;
+      items?: Array<{
+        id?: string;
+        summary?: string;
+        summaryOverride?: string;
+        primary?: boolean;
+        accessRole?: string;
+        backgroundColor?: string;
+        deleted?: boolean;
+      }>;
+      nextPageToken?: string;
     };
 
-    const items: CalendarListItem[] = [];
     for (const cal of json.items ?? []) {
-      if (!cal.id) continue;
-      items.push({
-        id: cal.primary ? 'primary' : cal.id,
-        summary: cal.primary ? 'Primary Calendar' : cal.summary || cal.id,
-        primary: Boolean(cal.primary),
+      if (!cal.id || cal.deleted) continue;
+      const accessRole = (cal.accessRole ?? 'reader').toLowerCase();
+      const isPrimary = Boolean(cal.primary);
+      const isMyCalendar = isPrimary || accessRole === 'owner';
+      const canWrite = isPrimary || accessRole === 'owner' || accessRole === 'writer';
+      const normalizedId = isPrimary ? 'primary' : cal.id;
+      const label = cal.summaryOverride || cal.summary || cal.id;
+
+      byId.set(normalizedId, {
+        id: normalizedId,
+        summary: isPrimary ? 'Primary Calendar' : label,
+        primary: isPrimary,
+        group: isMyCalendar ? 'my' : 'other',
+        groupName: isMyCalendar ? 'My Calendars' : 'Other Calendars',
+        canWrite,
+        accessRole,
+        backgroundColor: cal.backgroundColor,
       });
     }
 
-    items.sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
-    return items.length > 0 ? items : [{ id: 'primary', summary: 'Primary Calendar', primary: true }];
+    pageToken = json.nextPageToken;
+    if (!pageToken) break;
   }
 
-  const response = await authorizedFetch(
-    'list_calendars',
-    'outlook',
-    `${MS_GRAPH_BASE}/me/calendars?$select=id,name,isDefaultCalendar,canEdit`,
-  );
-  if (!response.ok) {
-    await throwClassifiedHttpError('list_calendars', 'outlook', response, true);
+  const items = sortCalendarItems(Array.from(byId.values()));
+  const finalList =
+    items.length > 0
+      ? items
+      : [
+          {
+            id: 'primary',
+            summary: 'Primary Calendar',
+            primary: true,
+            group: 'my' as const,
+            groupName: 'My Calendars',
+            canWrite: true,
+            accessRole: 'owner',
+          },
+        ];
+
+  await saveCachedCalendars('google', finalList);
+  return finalList;
+}
+
+interface GraphCalendarItem {
+  id?: string;
+  name?: string;
+  isDefaultCalendar?: boolean;
+  canEdit?: boolean;
+  hexColor?: string;
+  owner?: { address?: string; name?: string };
+}
+
+interface GraphCalendarGroup {
+  id?: string;
+  name?: string;
+}
+
+async function fetchPaginatedGraphCollection<T>(
+  stage: string,
+  initialUrl: string,
+): Promise<T[]> {
+  const results: T[] = [];
+  let nextUrl: string | undefined = initialUrl;
+
+  for (let page = 0; page < MAX_CALENDAR_PAGES && nextUrl; page++) {
+    const response = await authorizedFetch(stage, 'outlook', nextUrl);
+    if (!response.ok) {
+      await throwClassifiedHttpError(stage, 'outlook', response, true);
+    }
+    const json = (await response.json()) as {
+      value?: T[];
+      '@odata.nextLink'?: string;
+    };
+    if (Array.isArray(json.value)) {
+      results.push(...json.value);
+    }
+    nextUrl = json['@odata.nextLink'];
   }
 
-  const json = (await response.json()) as {
-    value?: Array<{ id?: string; name?: string; isDefaultCalendar?: boolean; canEdit?: boolean }>;
+  return results;
+}
+
+async function listOutlookCalendars(): Promise<CalendarListItem[]> {
+  const storedToken = await getStoredToken('outlook');
+  const userEmailLower = (storedToken?.userEmail ?? '').toLowerCase();
+
+  const byId = new Map<string, CalendarListItem>();
+
+  const registerCalendar = (
+    cal: GraphCalendarItem,
+    groupName?: string,
+    isDefaultGroup = false,
+  ) => {
+    if (!cal.id) return;
+    const isDefault = Boolean(cal.isDefaultCalendar);
+    const normalizedId = isDefault ? 'primary' : cal.id;
+    const ownerEmail = (cal.owner?.address ?? '').toLowerCase();
+    const isMyGroup =
+      isDefault ||
+      isDefaultGroup ||
+      (groupName ? /^my\s+calendars$/i.test(groupName.trim()) : false) ||
+      (!groupName && Boolean(userEmailLower && ownerEmail && ownerEmail === userEmailLower));
+
+    const existing = byId.get(normalizedId);
+    // Prefer a specific group label from /calendarGroups over the ungrouped /me/calendars pass
+    if (existing && existing.groupName && !groupName) {
+      return;
+    }
+
+    byId.set(normalizedId, {
+      id: normalizedId,
+      summary: isDefault ? 'Primary Calendar' : cal.name || 'Calendar',
+      primary: isDefault,
+      group: isMyGroup ? 'my' : 'other',
+      groupName: groupName?.trim() || (isMyGroup ? 'My Calendars' : 'Other Calendars'),
+      canWrite: cal.canEdit !== false,
+      accessRole: cal.canEdit === false ? 'reader' : isMyGroup ? 'owner' : 'writer',
+      backgroundColor: cal.hexColor && cal.hexColor !== '' ? cal.hexColor : undefined,
+    });
   };
 
-  const items: CalendarListItem[] = [];
-  for (const cal of json.value ?? []) {
-    if (!cal.id || cal.canEdit === false) continue;
-    items.push({
-      id: cal.isDefaultCalendar ? 'primary' : cal.id,
-      summary: cal.isDefaultCalendar ? 'Primary Calendar' : cal.name || 'Calendar',
-      primary: Boolean(cal.isDefaultCalendar),
-    });
+  // 1. Fetch all calendar groups (My Calendars, Other Calendars, Shared Calendars, custom groups)
+  let groups: GraphCalendarGroup[] = [];
+  try {
+    groups = await fetchPaginatedGraphCollection<GraphCalendarGroup>(
+      'list_calendar_groups',
+      `${MS_GRAPH_BASE}/me/calendarGroups?$select=id,name&$top=100`,
+    );
+  } catch {
+    // Fall back gracefully to /me/calendars if tenant restricts calendarGroups
+    groups = [];
   }
 
-  items.sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
-  return items.length > 0 ? items : [{ id: 'primary', summary: 'Primary Calendar', primary: true }];
+  if (groups.length > 0) {
+    await Promise.all(
+      groups.map(async (group) => {
+        if (!group.id) return;
+        try {
+          const groupCalendars = await fetchPaginatedGraphCollection<GraphCalendarItem>(
+            'list_group_calendars',
+            `${MS_GRAPH_BASE}/me/calendarGroups/${encodeURIComponent(group.id)}/calendars?$select=id,name,isDefaultCalendar,canEdit,hexColor,owner&$top=100`,
+          );
+          const groupContainsDefault = groupCalendars.some((cal) => Boolean(cal.isDefaultCalendar));
+          for (const cal of groupCalendars) {
+            registerCalendar(cal, group.name, groupContainsDefault);
+          }
+        } catch {
+          // Skip inaccessible individual groups without failing the whole list
+        }
+      }),
+    );
+  }
+
+  // 2. Also fetch /me/calendars to ensure the default and any ungrouped calendars are included
+  const flatCalendars = await fetchPaginatedGraphCollection<GraphCalendarItem>(
+    'list_calendars',
+    `${MS_GRAPH_BASE}/me/calendars?$select=id,name,isDefaultCalendar,canEdit,hexColor,owner&$top=100`,
+  );
+  for (const cal of flatCalendars) {
+    registerCalendar(cal);
+  }
+
+  const items = sortCalendarItems(Array.from(byId.values()));
+  const finalList =
+    items.length > 0
+      ? items
+      : [
+          {
+            id: 'primary',
+            summary: 'Primary Calendar',
+            primary: true,
+            group: 'my' as const,
+            groupName: 'My Calendars',
+            canWrite: true,
+            accessRole: 'owner',
+          },
+        ];
+
+  await saveCachedCalendars('outlook', finalList);
+  return finalList;
+}
+
+/**
+ * Fetch the complete calendar list (both My Calendars and Other Calendars) for a connected provider.
+ */
+export async function listCalendars(provider: CalendarTarget): Promise<CalendarListItem[]> {
+  return provider === 'google' ? listGoogleCalendars() : listOutlookCalendars();
 }
 
 function ensureDescriptionWithSourceUrl(event: ExtractedEvent): string {

@@ -278,6 +278,36 @@ body {
   border-color: var(--accent);
 }
 
+.icon-refresh-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text-muted);
+  border-radius: 7px;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.icon-refresh-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.icon-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .connect-btn {
   border: 1px solid var(--accent);
   background: var(--accent);

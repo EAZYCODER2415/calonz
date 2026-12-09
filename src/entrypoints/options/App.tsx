@@ -5,6 +5,7 @@ import {
   OutlookCalendarIcon,
 } from '@/components/Icons';
 import { OnboardingCard } from '@/components/OnboardingCard';
+import { loadCachedCalendars } from '@/utils/calendarAuth';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -27,7 +28,49 @@ const DEFAULT_CALENDAR_OPTION: CalendarListItem = {
   id: 'primary',
   summary: 'Primary Calendar',
   primary: true,
+  group: 'my',
+  groupName: 'My Calendars',
+  canWrite: true,
+  accessRole: 'owner',
 };
+
+function normalizeCalendarItems(items: CalendarListItem[]): CalendarListItem[] {
+  return items.map((cal) => ({
+    ...cal,
+    group: cal.group ?? (cal.primary ? 'my' : 'other'),
+    groupName: cal.groupName ?? (cal.group === 'other' ? 'Other Calendars' : 'My Calendars'),
+    canWrite: cal.canWrite ?? true,
+  }));
+}
+
+function renderGroupedCalendarOptions(calendars: CalendarListItem[]) {
+  const normalized = normalizeCalendarItems(calendars);
+  const myCalendars = normalized.filter((cal) => cal.group === 'my');
+  const otherCalendars = normalized.filter((cal) => cal.group === 'other');
+
+  return (
+    <>
+      {myCalendars.length > 0 && (
+        <optgroup label="My Calendars">
+          {myCalendars.map((cal) => (
+            <option key={cal.id} value={cal.id} disabled={!cal.canWrite}>
+              {cal.canWrite ? cal.summary : `${cal.summary} (Read-only)`}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {otherCalendars.length > 0 && (
+        <optgroup label="Other Calendars">
+          {otherCalendars.map((cal) => (
+            <option key={cal.id} value={cal.id} disabled={!cal.canWrite}>
+              {cal.canWrite ? cal.summary : `${cal.summary} (Read-only)`}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
 
 export default function App() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
@@ -39,6 +82,7 @@ export default function App() {
   ]);
 
   const [connectingProvider, setConnectingProvider] = useState<CalendarTarget | null>(null);
+  const [refreshingProvider, setRefreshingProvider] = useState<CalendarTarget | null>(null);
   const [disconnectModalProvider, setDisconnectModalProvider] = useState<CalendarTarget | null>(
     null,
   );
@@ -57,7 +101,19 @@ export default function App() {
     savedTimerRef.current = window.setTimeout(() => setSavedVisible(false), 1600);
   };
 
-  const fetchCalendarsFor = async (provider: CalendarTarget) => {
+  const applyCalendarList = (provider: CalendarTarget, list: CalendarListItem[]) => {
+    const normalized = normalizeCalendarItems(list);
+    if (provider === 'google') {
+      setGoogleCalendars(normalized);
+    } else {
+      setOutlookCalendars(normalized);
+    }
+  };
+
+  const fetchCalendarsFor = async (provider: CalendarTarget, showSpinner = false) => {
+    if (showSpinner) {
+      setRefreshingProvider(provider);
+    }
     try {
       const response = (await browser.runtime.sendMessage({
         type: 'FETCH_CALENDARS',
@@ -65,24 +121,49 @@ export default function App() {
       })) as FetchCalendarsResponse | undefined;
 
       if (response?.success && response.calendars && response.calendars.length > 0) {
-        if (provider === 'google') {
-          setGoogleCalendars(response.calendars);
-        } else {
-          setOutlookCalendars(response.calendars);
+        const normalized = normalizeCalendarItems(response.calendars);
+        applyCalendarList(provider, normalized);
+
+        // If the saved calendar is no longer present or is read-only, reset safely to primary
+        const currentSettings = await loadSettings();
+        const savedId =
+          provider === 'google'
+            ? currentSettings.googleCalendarId
+            : currentSettings.outlookCalendarId;
+        const matched = normalized.find((cal) => cal.id === savedId);
+        if (savedId !== 'primary' && (!matched || !matched.canWrite)) {
+          const fallback = normalized.find((cal) => cal.primary && cal.canWrite)?.id ?? 'primary';
+          if (provider === 'google') {
+            await persistPartial({ googleCalendarId: fallback });
+          } else {
+            await persistPartial({ outlookCalendarId: fallback });
+          }
         }
       }
     } catch {
-      // Fall back quietly to Primary Calendar option if offline
+      // Fall back quietly to cached or Primary Calendar option if offline
+    } finally {
+      if (showSpinner) {
+        setRefreshingProvider(null);
+      }
     }
   };
 
   useEffect(() => {
-    void loadSettings().then((loaded) => {
+    void loadSettings().then(async (loaded) => {
       setSettings(loaded);
       if (loaded.googleAuthenticated) {
+        const cachedGoogle = await loadCachedCalendars('google');
+        if (cachedGoogle.length > 0) {
+          applyCalendarList('google', cachedGoogle);
+        }
         void fetchCalendarsFor('google');
       }
       if (loaded.outlookAuthenticated) {
+        const cachedOutlook = await loadCachedCalendars('outlook');
+        if (cachedOutlook.length > 0) {
+          applyCalendarList('outlook', cachedOutlook);
+        }
         void fetchCalendarsFor('outlook');
       }
     });
@@ -126,11 +207,7 @@ export default function App() {
 
       if (response?.success) {
         if (response.calendars && response.calendars.length > 0) {
-          if (provider === 'google') {
-            setGoogleCalendars(response.calendars);
-          } else {
-            setOutlookCalendars(response.calendars);
-          }
+          applyCalendarList(provider, response.calendars);
         }
         const refreshed = await loadSettings();
         setSettings(refreshed);
@@ -313,12 +390,18 @@ export default function App() {
                     value={settings.googleCalendarId}
                     onChange={(e) => void persistPartial({ googleCalendarId: e.target.value })}
                   >
-                    {googleCalendars.map((cal) => (
-                      <option key={cal.id} value={cal.id}>
-                        {cal.summary}
-                      </option>
-                    ))}
+                    {renderGroupedCalendarOptions(googleCalendars)}
                   </select>
+                  <button
+                    type="button"
+                    className="icon-refresh-btn"
+                    disabled={refreshingProvider === 'google'}
+                    onClick={() => void fetchCalendarsFor('google', true)}
+                    title="Refresh Google calendar list"
+                    aria-label="Refresh Google calendar list"
+                  >
+                    {refreshingProvider === 'google' ? '…' : '↻'}
+                  </button>
                 </div>
 
                 <button
@@ -395,12 +478,18 @@ export default function App() {
                     value={settings.outlookCalendarId}
                     onChange={(e) => void persistPartial({ outlookCalendarId: e.target.value })}
                   >
-                    {outlookCalendars.map((cal) => (
-                      <option key={cal.id} value={cal.id}>
-                        {cal.summary}
-                      </option>
-                    ))}
+                    {renderGroupedCalendarOptions(outlookCalendars)}
                   </select>
+                  <button
+                    type="button"
+                    className="icon-refresh-btn"
+                    disabled={refreshingProvider === 'outlook'}
+                    onClick={() => void fetchCalendarsFor('outlook', true)}
+                    title="Refresh Outlook calendar list"
+                    aria-label="Refresh Outlook calendar list"
+                  >
+                    {refreshingProvider === 'outlook' ? '…' : '↻'}
+                  </button>
                 </div>
 
                 <button
