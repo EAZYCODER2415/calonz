@@ -6,7 +6,7 @@ interface IconProps {
 }
 
 /**
- * Form2Cal brand logo (vector rendering matching public/logo.svg & public/icon/*.png).
+ * CalOnz brand logo (vector rendering matching public/logo.svg & public/icon/*.png).
  */
 export function BrandLogo({ size = 26, className }: IconProps) {
   const uid = useId().replace(/:/g, '');

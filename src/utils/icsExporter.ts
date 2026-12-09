@@ -60,12 +60,12 @@ function addDaysToYyyymmdd(yyyymmdd: string, days: number): string {
  */
 export function buildIcsContent(event: ExtractedEvent): string {
   const nowStamp = formatUtcTimestamp(new Date());
-  const uid = `${event.submissionId || `f2c-${Date.now()}`}@form2cal.local`;
+  const uid = `${event.submissionId || `f2c-${Date.now()}`}@calonz.local`;
 
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Form2Cal//Browser Extension//EN',
+    'PRODID:-//CalOnz//Browser Extension//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',

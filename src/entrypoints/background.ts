@@ -107,7 +107,7 @@ async function handleAddOrUpdateEvent(
     },
   });
 
-  console.log('[Form2Cal] Calendar event synced:', {
+  console.log('[CalOnz] Calendar event synced:', {
     action: isUpdate ? 'updated' : 'created',
     title: syncedEvent.title,
     eventCategory: syncedEvent.eventCategory,
@@ -139,7 +139,7 @@ async function handleRemoveEvent(submissionId: string): Promise<UndoSyncResponse
   const updated = existing.filter((item) => item.submissionId !== submissionId);
   await browser.storage.local.set({ [RECENT_SYNCED_EVENTS_KEY]: updated });
 
-  console.log('[Form2Cal] Calendar event removed (Undo):', {
+  console.log('[CalOnz] Calendar event removed (Undo):', {
     submissionId,
     title: target?.title ?? null,
     targetCalendar: target?.targetCalendar ?? null,
@@ -248,7 +248,7 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
-          console.warn('[Form2Cal Background] ADD_EVENT failed:', {
+          console.warn('[CalOnz Background] ADD_EVENT failed:', {
             code: classified.code,
             message: classified.userMessage,
           });
@@ -267,7 +267,7 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
-          console.warn('[Form2Cal Background] REMOVE_EVENT failed:', {
+          console.warn('[CalOnz Background] REMOVE_EVENT failed:', {
             code: classified.code,
             message: classified.userMessage,
           });
@@ -284,7 +284,7 @@ export default defineBackground(() => {
         .then((res) => sendResponse(res))
         .catch((err) => {
           const classified = classifyCalendarError(err);
-          console.warn('[Form2Cal Background] AUTH_CONNECT failed:', {
+          console.warn('[CalOnz Background] AUTH_CONNECT failed:', {
             provider: msg.payload.provider,
             code: classified.code,
             message: classified.userMessage,

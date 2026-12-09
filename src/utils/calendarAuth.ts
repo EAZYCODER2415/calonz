@@ -84,7 +84,7 @@ function logSanitizedAuthFailure(
   provider: CalendarTarget,
   details: { status?: number; error?: string; errorDescription?: string },
 ): void {
-  console.warn('[Form2Cal Auth]', {
+  console.warn('[CalOnz Auth]', {
     stage,
     provider,
     status: details.status ?? null,
@@ -253,7 +253,7 @@ function getProviderConfig(provider: CalendarTarget) {
     const proxyUrl = parseValidTokenProxyUrl(rawProxyUrl);
     if (rawProxyUrl && !proxyUrl) {
       console.warn(
-        '[Form2Cal Auth] Ignoring invalid VITE_GOOGLE_TOKEN_PROXY_URL (must be an https:// proxy URL, never a client secret or chromiumapp.org redirect). Using direct OAuth flow.',
+        '[CalOnz Auth] Ignoring invalid VITE_GOOGLE_TOKEN_PROXY_URL (must be an https:// proxy URL, never a client secret or chromiumapp.org redirect). Using direct OAuth flow.',
       );
     }
     const tokenEndpoint = proxyUrl || GOOGLE_DEFAULT_TOKEN_ENDPOINT;

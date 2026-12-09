@@ -1,6 +1,6 @@
-# Form2Cal — Workspace Rules
+# CalOnz — Workspace Rules
 
-Form2Cal is a lightweight Chromium Manifest V3 browser extension (Chrome & Edge) built with **WXT**, **TypeScript**, **React 19**, and **Vite** that intercepts event-registration form submissions and syncs them to Google Calendar or Microsoft Outlook.
+CalOnz is a lightweight Chromium Manifest V3 browser extension (Chrome & Edge) built with **WXT**, **TypeScript**, **React 19**, and **Vite** that intercepts event-registration form submissions and syncs them to Google Calendar or Microsoft Outlook.
 
 ## Hard Constraints
 

@@ -1,8 +1,8 @@
 {
-  "name": "form2cal",
+  "name": "calonz",
   "version": "0.1.0",
   "private": true,
-  "description": "Detect event-registration forms on Google Forms and Microsoft Forms and capture structured event details.",
+  "description": "Automatically detect event registrations on Google Forms and Microsoft Forms and sync them to Google Calendar, Microsoft Outlook, or 1-click .ics files.",
   "type": "module",
   "scripts": {
     "dev": "wxt",

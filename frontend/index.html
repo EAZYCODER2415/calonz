@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Form2Cal — Registration forms to Google Calendar</title>
-<meta name="description" content="Form2Cal is a local-first Chromium extension that turns Google Forms and Microsoft Forms event registrations into Google Calendar events or 1-click .ics files.">
+<title>CalOnz — Instant Form-to-Calendar</title>
+<meta name="description" content="CalOnz is a local-first Chromium extension that turns Google Forms and Microsoft Forms event registrations into Google Calendar events or 1-click .ics files.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <meta name="google-site-verification" content="qhxqmXC7y6rB6invCkUIFgU8-nDvTKX_t8cC9Kt8JtA" />
@@ -51,7 +51,7 @@ const I = {
   info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>,
 };
 
-/** Exact Form2Cal extension logo mark matching public/logo.svg and public/icon/128.png */
+/** Exact CalOnz extension logo mark matching public/logo.svg and public/icon/128.png */
 function BrandLogo({ size = 28, className = "" }) {
   const uid = useId().replace(/:/g, "");
   const arrowId = `f2c-arrow-${uid}`;
@@ -167,13 +167,13 @@ function formatSchedulePreview(startVal, endVal, isAllDay) {
 }
 
 function Nav() {
-  const links = [["Features", "#features"], ["How it works", "#how"], ["Download", "#download"], ["Privacy", "#privacy"]];
+  const links = [["Features", "#features"], ["How it works", "#how"], ["Download", "#download"], ["Privacy", "./privacy.html"]];
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/85 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top,0px)" }}>
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
         <a href="#top" className="flex items-center gap-2.5 font-bold tracking-tight text-[#0F172A]">
           <BrandLogo size={28} className="rounded-[7px]" />
-          <span>Form2Cal</span>
+          <span>CalOnz</span>
           <Pill c="slate">v0.1.0-beta</Pill>
         </a>
         <nav className="hidden items-center gap-6 text-sm md:flex">
@@ -187,7 +187,7 @@ function Nav() {
   );
 }
 
-/** 1:1 Interactive Hero Demo matching the real Form2Cal LiveStatusBanner & ConfirmationToast */
+/** 1:1 Interactive Hero Demo matching the real CalOnz LiveStatusBanner & ConfirmationToast */
 function Demo({ syncedEvents, onSyncEvent, onUndoEvent }) {
   // formState: 'filling' | 'submitted'
   const [formState, setFormState] = useState("filling");
@@ -281,7 +281,7 @@ function Demo({ syncedEvents, onSyncEvent, onUndoEvent }) {
       const lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//Form2Cal//Browser Extension//EN",
+        "PRODID:-//CalOnz//Browser Extension//EN",
         "BEGIN:VEVENT",
         `SUMMARY:${cleanTitle}`,
         isAllDay ? `DTSTART;VALUE=DATE:${startValue.slice(0, 10).replace(/-/g, "")}` : `DTSTART:${startValue.replace(/[-:]/g, "")}00`,
@@ -445,11 +445,11 @@ function Demo({ syncedEvents, onSyncEvent, onUndoEvent }) {
 
         {/* 1:1 Shadow DOM ConfirmationToast — Full Editable View / Edit Card */}
         {overlay === "review" && (
-          <div role="dialog" aria-label="Form2Cal Event Details" className="toast-anim absolute right-3 top-3 z-20 w-[min(372px,calc(100%-1.5rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15">
+          <div role="dialog" aria-label="CalOnz Event Details" className="toast-anim absolute right-3 top-3 z-20 w-[min(372px,calc(100%-1.5rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-[#F8FAFC] px-3.5 py-3">
               <div className="flex items-center gap-2">
                 <BrandLogo size={24} className="rounded-md" />
-                <span className="text-[15px] font-bold tracking-tight text-[#0F172A]">Form2Cal</span>
+                <span className="text-[15px] font-bold tracking-tight text-[#0F172A]">CalOnz</span>
                 <span className="inline-flex items-center rounded-full bg-blue-600/10 px-2 py-0.5 text-[11px] font-medium text-[#2563EB]">Google Form</span>
               </div>
               <button type="button" aria-label="Close" onClick={() => setOverlay("none")} className="flex h-6 w-6 items-center justify-center rounded-md text-[17px] leading-none text-slate-400 hover:bg-slate-200/70 hover:text-slate-700">×</button>
@@ -567,7 +567,7 @@ function PopupPreview({ events }) {
         <div className="flex items-center gap-2.5">
           <BrandLogo size={28} className="rounded-[7px]" />
           <div className="flex flex-col">
-            <span className="text-[15px] font-bold leading-tight tracking-tight text-[#0F172A]">Form2Cal</span>
+            <span className="text-[15px] font-bold leading-tight tracking-tight text-[#0F172A]">CalOnz</span>
             <span className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500">
               <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-[#059669]" : "bg-slate-400"}`} />
               {active ? "Active" : "Paused"}
@@ -579,7 +579,7 @@ function PopupPreview({ events }) {
             type="button"
             role="switch"
             aria-checked={active}
-            aria-label="Toggle Form2Cal active status"
+            aria-label="Toggle CalOnz active status"
             onClick={() => setActive(!active)}
             className={`relative h-5 w-9 rounded-full transition-colors ${active ? "bg-[#4F46E5]" : "bg-slate-300"}`}
           >
@@ -647,7 +647,7 @@ function Hero({ syncedEvents, onSyncEvent, onUndoEvent }) {
           Never miss a workshop or hackathon you just signed up for.
         </h1>
         <p className="mt-5 max-w-xl text-lg leading-relaxed">
-          Form2Cal automatically captures event titles, dates, times, and venues the moment you submit a registration form—syncing straight to Google Calendar or exporting a 1-click .ics file.
+          CalOnz automatically captures event titles, dates, times, and venues the moment you submit a registration form—syncing straight to Google Calendar or exporting a 1-click .ics file.
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
           <Btn href="#download" primary><Ic d={I.dl} />Download Beta (.zip)</Btn>
@@ -664,7 +664,7 @@ function How() {
   const steps = [
     ["01", "Connect or go zero-auth", "Link your Google Calendar in one click, or skip sign-in and use universal .ics downloads anytime."],
     ["02", "Sign up as usual", "Fill out any single-page or multi-page event form on Google Forms or Microsoft Forms."],
-    ["03", "Auto-synced on submit", "Form2Cal detects the event details on submission, adds it to your calendar with a reminder, and lets you Undo or inspect the source link anytime."],
+    ["03", "Auto-synced on submit", "CalOnz detects the event details on submission, adds it to your calendar with a reminder, and lets you Undo or inspect the source link anytime."],
   ];
   return (
     <section id="how" className="border-y border-slate-200 bg-white py-20">
@@ -739,14 +739,14 @@ function Download() {
             <p className="mt-2">Takes about a minute. No Chrome Web Store account needed.</p>
           </div>
           <div className="flex flex-col items-start gap-2 sm:items-end">
-            <Btn href={REPO} primary><Ic d={I.dl} />Download Form2Cal v0.1.0-beta (.zip)</Btn>
+            <Btn href={REPO} primary><Ic d={I.dl} />Download CalOnz v0.1.0-beta (.zip)</Btn>
             <a href={REPO_SRC} className="text-sm font-medium text-[#4F46E5] hover:underline">View Source on GitHub</a>
           </div>
         </div>
         <div className="mt-8 grid gap-8 lg:grid-cols-2">
           <ol className="space-y-4">
             {[
-              <>Download and unzip <code className="font-mono-ts rounded bg-slate-100 px-1.5 py-0.5 text-[13px] text-[#0F172A]">form2cal-v0.1.0-beta.zip</code>.</>,
+              <>Download and unzip <code className="font-mono-ts rounded bg-slate-100 px-1.5 py-0.5 text-[13px] text-[#0F172A]">calonz-v0.1.0-beta.zip</code>.</>,
               <>Open <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 align-middle text-xs font-medium text-slate-700 hover:bg-slate-100"><Ic d={copied ? I.check : I.copy} size={13} />{copied ? "Copied!" : "Click to copy chrome://extensions"}</button> in Chrome, Brave, or Edge.</>,
               <>Toggle <b className="text-[#0F172A]">Developer mode</b> ON in the top-right corner.</>,
               <>Click <b className="text-[#0F172A]">Load unpacked</b> and select the unzipped folder.</>,
@@ -764,7 +764,7 @@ function Download() {
             </button>
             {notes && (
               <div className="space-y-3 px-4 pb-4 text-sm leading-relaxed text-amber-900/90">
-                <p><b>Unverified-app prompt:</b> during the beta, Google may warn that the app is unverified. Click <i>Advanced → Go to Form2Cal</i> to continue.</p>
+                <p><b>Unverified-app prompt:</b> during the beta, Google may warn that the app is unverified. Click <i>Advanced → Go to CalOnz</i> to continue.</p>
                 <p><b>Outlook Calendar:</b> click <b>View / Edit</b> → <b>Download .ics</b> on the confirmation toast and open the file in Outlook.</p>
               </div>
             )}
@@ -777,7 +777,7 @@ function Download() {
 
 function FAQ() {
   const q = [
-    ["Does Form2Cal read my personal form answers or send data to a server?", "No. Form detection runs 100% locally in your browser. Event details go only to the calendar you chose, and only when you submit a registration form. There are no Form2Cal servers and no analytics."],
+    ["Does CalOnz read my personal form answers or send data to a server?", "No. Form detection runs 100% locally in your browser. Event details go only to the calendar you chose, and only when you submit a registration form. There are no CalOnz servers and no analytics."],
     ["Does it work on Microsoft Forms and Outlook?", "Yes. Microsoft Forms is detected automatically. Events sync directly to Google Calendar, or you can export a 1-click .ics file for Outlook and Apple Calendar."],
     ["What if I accidentally sign up for the wrong event?", "Press Undo on the toast that appears after you submit, or open the form link embedded in the calendar event to check what you signed up for."],
   ];
@@ -807,8 +807,8 @@ function Footer() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5">
         <div className="flex items-center gap-2.5">
           <BrandLogo size={24} className="rounded-md" />
-          <b className="text-[#0F172A]">Form2Cal</b>
-          <span>© 2026 Form2Cal</span>
+          <b className="text-[#0F172A]">CalOnz</b>
+          <span>© 2026 CalOnz</span>
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
           <a href="./privacy.html" className="hover:text-[#0F172A]">Privacy Policy</a>

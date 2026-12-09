@@ -21,7 +21,7 @@ export function OnboardingCard({
       <div className="f2c-onboarding-header">
         <div>
           <h2 id="f2c-onboarding-heading" className="f2c-onboarding-title">
-            Welcome to Form2Cal
+            Welcome to CalOnz
           </h2>
           <p className="f2c-onboarding-sub">How it works in 3 quick steps</p>
         </div>
@@ -69,7 +69,7 @@ export function OnboardingCard({
           <div className="f2c-step-copy">
             <span className="f2c-step-title">Auto-Synced on Submit</span>
             <span className="f2c-step-desc">
-              Form2Cal detects the event details when you submit and adds it to your calendar
+              CalOnz detects the event details when you submit and adds it to your calendar
               automatically.
             </span>
           </div>

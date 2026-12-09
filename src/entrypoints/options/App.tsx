@@ -320,7 +320,7 @@ export default function App() {
         <div className="brand-row">
           <BrandLogo size={38} className="brand-logo" />
           <div>
-            <h1 className="header-title">Form2Cal Settings</h1>
+            <h1 className="header-title">CalOnz Settings</h1>
             <p className="header-subtitle">
               Connect your calendar and customize how registered events are saved.
             </p>
@@ -592,7 +592,7 @@ export default function App() {
               <div className="setting-copy">
                 <span className="setting-title">Sync history</span>
                 <span className="setting-desc">
-                  Clear the list of recently synced events shown in the Form2Cal popup
+                  Clear the list of recently synced events shown in the CalOnz popup
                 </span>
               </div>
               <button
@@ -654,7 +654,7 @@ export default function App() {
             </div>
 
             <p className="modal-body">
-              Form2Cal will stop syncing new form submissions to{' '}
+              CalOnz will stop syncing new form submissions to{' '}
               <strong>
                 {disconnectModalProvider === 'google' ? 'Google Calendar' : 'Microsoft Outlook'}
               </strong>{' '}

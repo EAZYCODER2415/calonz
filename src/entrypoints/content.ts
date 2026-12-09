@@ -421,7 +421,7 @@ export default defineContentScript({
             submissionId,
           );
           console.log(
-            '[Form2Cal] Submission captured (spa-confirmation-fallback) — ExtractedEvent:',
+            '[CalOnz] Submission captured (spa-confirmation-fallback) — ExtractedEvent:',
             fallbackEvent,
           );
           try {
@@ -468,7 +468,7 @@ export default defineContentScript({
         const wasAlreadyActive = Boolean(activeGatekeeper);
         activeGatekeeper = result;
         if (!wasAlreadyActive) {
-          console.log('[Form2Cal] Event registration form detected:', {
+          console.log('[CalOnz] Event registration form detected:', {
             platform,
             title: accumulatedSnapshot.title,
             confidenceScore: result.confidenceScore,
@@ -548,7 +548,7 @@ export default defineContentScript({
       hasCrossPageDraft = false;
 
       console.log(
-        `[Form2Cal] Submission captured (${triggerSource}) — ExtractedEvent:`,
+        `[CalOnz] Submission captured (${triggerSource}) — ExtractedEvent:`,
         extractedEvent,
       );
 
@@ -560,7 +560,7 @@ export default defineContentScript({
           }
         })
         .catch((err) => {
-          console.error('[Form2Cal] Failed to save pendingEvent to chrome.storage.local:', err);
+          console.error('[CalOnz] Failed to save pendingEvent to chrome.storage.local:', err);
         })
         .finally(() => {
           inFlightSavePromise = null;
@@ -682,7 +682,7 @@ export default defineContentScript({
         activeGatekeeper = result;
 
         if (!wasAlreadyActive) {
-          console.log('[Form2Cal] Event registration form detected:', {
+          console.log('[CalOnz] Event registration form detected:', {
             platform,
             title: accumulatedSnapshot.title,
             confidenceScore: result.confidenceScore,

@@ -228,7 +228,7 @@ export function ConfirmationToast({
 
       if (response?.success) {
         const triggerMode = reviewBeforeSaving || hasSavedOnce ? 'manual' : 'auto';
-        console.log(`[Form2Cal] Event added to ${target} calendar (${triggerMode}):`, {
+        console.log(`[CalOnz] Event added to ${target} calendar (${triggerMode}):`, {
           title: payloadEvent.title,
           eventCategory: payloadEvent.eventCategory,
           startISO: payloadEvent.startISO,
@@ -288,7 +288,7 @@ export function ConfirmationToast({
         type: 'REMOVE_EVENT',
         payload: { submissionId: event.submissionId },
       }) as Promise<UndoSyncResponse>);
-      console.log('[Form2Cal] Event removed from calendar (Undo):', {
+      console.log('[CalOnz] Event removed from calendar (Undo):', {
         submissionId: event.submissionId,
         title: title.trim() || event.title,
       });
@@ -521,11 +521,11 @@ export function ConfirmationToast({
 
   // Full Editable "Show Work" Card
   return (
-    <div className="f2c-root" role="dialog" aria-label="Form2Cal Event Details">
+    <div className="f2c-root" role="dialog" aria-label="CalOnz Event Details">
       <div className="f2c-header">
         <div className="f2c-brand">
           <BrandLogo size={24} className="f2c-brand-svg" />
-          <span className="f2c-brand-name">Form2Cal</span>
+          <span className="f2c-brand-name">CalOnz</span>
           <span className={`f2c-badge ${sourceBadgeClass}`}>{sourceLabel}</span>
         </div>
         <button

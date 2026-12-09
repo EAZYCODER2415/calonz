@@ -101,7 +101,7 @@ export default function App() {
         <div className="popup-brand">
           <BrandLogo size={28} className="popup-logo-svg" />
           <div className="popup-title-wrap">
-            <span className="popup-title">Form2Cal</span>
+            <span className="popup-title">CalOnz</span>
             <span className="popup-status">
               <span
                 className={`status-dot ${settings.enabled ? 'status-dot--active' : ''}`}
@@ -112,12 +112,12 @@ export default function App() {
         </div>
 
         <div className="popup-header-controls">
-          <label className="toggle-switch" title="Enable or pause Form2Cal">
+          <label className="toggle-switch" title="Enable or pause CalOnz">
             <input
               type="checkbox"
               checked={settings.enabled}
               onChange={(e) => void handleToggleEnabled(e.target.checked)}
-              aria-label="Toggle Form2Cal active status"
+              aria-label="Toggle CalOnz active status"
             />
             <span className="toggle-track" />
           </label>
@@ -126,7 +126,7 @@ export default function App() {
             type="button"
             className="icon-btn"
             onClick={handleOpenOptions}
-            title="Open Form2Cal Settings"
+            title="Open CalOnz Settings"
             aria-label="Open Settings"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

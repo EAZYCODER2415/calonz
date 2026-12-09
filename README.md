@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="public/logo.svg" alt="Form2Cal logo" width="84" height="84" />
+  <img src="public/logo.svg" alt="CalOnz logo" width="84" height="84" />
 </p>
 
-<h1 align="center">Form2Cal</h1>
+<h1 align="center">CalOnz</h1>
 
 <p align="center">
   <strong>Automatically turn Google Forms &amp; Microsoft Forms event registrations into calendar events—zero copy-paste friction.</strong>
@@ -21,7 +21,7 @@
 ### Problem & Solution
 University students constantly register for workshops, hackathons, club recruitments, networking mixers, and seminars via ad-hoc **Google Forms** and **Microsoft Forms**. Unlike formal calendar invites, submitting a web form leaves zero footprint on a student's schedule—leading to missed events, double-bookings, and tedious manual copy-pasting right after hitting **Submit**. Worse, student clubs rarely send `.ics` confirmation emails, and registrations often cross ecosystem boundaries (e.g., signing up on a university Microsoft Form while managing life on a personal Google Calendar).
 
-**Form2Cal** solves this client-side at the exact moment of registration. It silently monitors supported form pages in your browser, distinguishes genuine event signups from regular surveys or feedback forms, extracts structured event metadata (title, date/time, venue/meeting link, category, and source form URL), and syncs directly to **Google Calendar** or **Microsoft Outlook**—with a 1-click **`.ics` download** fallback whenever you're offline or blocked by school IT policies.
+**CalOnz** (*"Calendar + Onz"*) solves this client-side at the exact moment of registration. It silently monitors supported form pages in your browser, distinguishes genuine event signups from regular surveys or feedback forms, extracts structured event metadata (title, date/time, venue/meeting link, category, and source form URL), and syncs directly to **Google Calendar** or **Microsoft Outlook**—with a 1-click **`.ics` download** fallback whenever you're offline or blocked by school IT policies.
 
 ### Target Users
 - **University & college students** signing up for workshops, hackathons, career talks, and club events.
@@ -64,7 +64,7 @@ form2cal/
 ├── package.json                 # Scripts & minimal dependencies (React 19 + chrono-node)
 ├── wxt.config.ts                # WXT config, srcDir ('src'), MV3 permissions & host scopes
 ├── public/
-│   ├── logo.svg                 # Form2Cal vector brand mark
+│   ├── logo.svg                 # CalOnz vector brand mark
 │   └── icon/                    # Manifest PNG icons (16, 32, 48, 96, 128px)
 └── src/
     ├── vite-env.d.ts            # Strict ImportMetaEnv typings for VITE_* variables
@@ -94,7 +94,7 @@ form2cal/
 
 ### Environment Variables
 
-Form2Cal reads all OAuth configuration at build time from a root `.env` file via Vite's `import.meta.env.VITE_*` mechanism—**never commit `.env` or hardcode client secrets in source files**.
+CalOnz reads all OAuth configuration at build time from a root `.env` file via Vite's `import.meta.env.VITE_*` mechanism—**never commit `.env` or hardcode client secrets in source files**.
 
 1. Copy `.env.example` to `.env` in the project root:
    ```bash
@@ -109,7 +109,7 @@ Form2Cal reads all OAuth configuration at build time from a root `.env` file via
 | `VITE_MICROSOFT_CLIENT_ID` | For Outlook Sync | *(empty)* | Microsoft Entra ID (Azure AD) SPA / Public Client Application ID with `Calendars.ReadWrite`, `User.Read`, and `offline_access` |
 | `VITE_MICROSOFT_TENANT_ID` | Optional | `common` | Entra tenant (`common` supports both personal Microsoft accounts and university org accounts) |
 
-> **Redirect URIs:** Register the extension redirect URLs in your Google Cloud / Microsoft Entra app settings. After loading the extension unpacked, inspect the Form2Cal service worker console (`chrome://extensions`) and run:
+> **Redirect URIs:** Register the extension redirect URLs in your Google Cloud / Microsoft Entra app settings. After loading the extension unpacked, inspect the CalOnz service worker console (`chrome://extensions`) and run:
 > ```js
 > console.log('Google:', chrome.identity.getRedirectURL('google'));
 > console.log('Microsoft:', chrome.identity.getRedirectURL('microsoft'));
@@ -135,12 +135,12 @@ npm run zip
 
 ## How to Use
 
-### 1. Install Form2Cal
+### 1. Install CalOnz
 
-Get Form2Cal directly from your browser's official extension store:
+Get CalOnz directly from your browser's official extension store:
 
-- **Google Chrome:** [Chrome Web Store — Form2Cal](C:\Users\Thames\OneDrive\Desktop\codespaces\form2cal\.output\chrome-mv3.crx)
-- **Microsoft Edge:** [Microsoft Edge Add-ons — Form2Cal](https://microsoftedge.microsoft.com/addons/) *(store listing link — update with your published extension ID)*
+- **Google Chrome:** [Chrome Web Store — CalOnz](https://chromewebstore.google.com/) *(store listing link — update with your published extension ID)*
+- **Microsoft Edge:** [Microsoft Edge Add-ons — CalOnz](https://microsoftedge.microsoft.com/addons/) *(store listing link — update with your published extension ID)*
 
 <details>
 <summary><strong>Or install locally from source (Developer Mode)</strong></summary>
@@ -153,15 +153,15 @@ Get Form2Cal directly from your browser's official extension store:
 </details>
 
 ### 2. Connect Your Calendar
-1. Click the **Form2Cal** icon in your browser toolbar and open **Settings** (gear icon).
+1. Click the **CalOnz** icon in your browser toolbar and open **Settings** (gear icon).
 2. Under **Connected Calendar Accounts**, click **Connect** next to **Google Calendar** and/or **Microsoft Outlook** and complete sign-in.
 3. *(Optional)* Choose a specific **Target Calendar** from your grouped **My Calendars** and **Other Calendars** lists (defaults to *Primary Calendar*; read-only calendars are clearly marked), set a **Default Event Reminder**, or enable **Show work before submission** if you prefer reviewing details before saving.
-4. No calendar account connected? You can still use Form2Cal's **1-click `.ics` download** on any detected event form.
+4. No calendar account connected? You can still use CalOnz's **1-click `.ics` download** on any detected event form.
 
 ### 3. Sign Up & Sync Automatically
 1. Open any workshop, hackathon, club recruitment, or seminar form on **Google Forms** or **Microsoft Forms**—a subtle **Active** status pill appears in the upper-right corner (with a **Preview Parsed Details** option).
 2. Fill out the form and click **Submit** as usual.
-3. On the confirmation screen, Form2Cal automatically adds the event to your calendar and displays a compact toast showing the parsed title, event category badge, and schedule:
+3. On the confirmation screen, CalOnz automatically adds the event to your calendar and displays a compact toast showing the parsed title, event category badge, and schedule:
    - Click **`Undo`** to immediately delete the event from your calendar if anything looks off.
    - Click **`View / Edit`** to tweak the title, time, location, or target calendar—or click **`Download .ics`** to save a calendar file locally.
-   - Open the **Form2Cal Popup** anytime to view your last 5 synced events with direct **`Open in Calendar ↗`** links.
+   - Open the **CalOnz Popup** anytime to view your last 5 synced events with direct **`Open in Calendar ↗`** links.

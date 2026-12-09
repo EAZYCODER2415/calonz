@@ -5,9 +5,10 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'Form2Cal',
+    name: 'CalOnz — Instant Form-to-Calendar',
+    short_name: 'CalOnz',
     description:
-      'Automatically add workshops, hackathons, and campus events from Google Forms and Microsoft Forms to your calendar.',
+      'Automatically detect event registrations on Google Forms and Microsoft Forms and sync them to Google Calendar, Microsoft Outlook, or 1-click .ics files.',
     permissions: ['storage', 'identity'],
     host_permissions: [
       'https://oauth2.googleapis.com/*',
