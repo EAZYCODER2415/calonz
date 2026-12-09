@@ -458,7 +458,7 @@ export default function App() {
                 value={settings.defaultReminderMinutes === null ? 'default' : String(settings.defaultReminderMinutes)}
                 onChange={(e) => handleReminderChange(e.target.value)}
               >
-                <option value="default">Keep my calendar's default</option>
+                <option value="default">Use calendar default</option>
                 <option value="15">15 minutes before</option>
                 <option value="30">30 minutes before</option>
                 <option value="60">1 hour before</option>

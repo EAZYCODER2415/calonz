@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form2Cal — Registration forms to Google Calendar</title>
+<meta name="description" content="Form2Cal is a local-first Chromium extension that turns Google Forms and Microsoft Forms event registrations into Google Calendar events or 1-click .ics files.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='30' fill='%230E1535'/%3E%3Cpath d='M24 30c0-4.4 3.6-8 8-8h14l14 14v40c0 4.4-3.6 8-8 8H32c-4.4 0-8-3.6-8-8V30z' fill='%23F8FAFF'/%3E%3Cpath d='M46 22l14 14H50c-2.2 0-4-1.8-4-4V22z' fill='%238B8FF8'/%3E%3Cpath d='M52 29c15-11 37-5 43 15' fill='none' stroke='%2322B8FF' stroke-width='9' stroke-linecap='round'/%3E%3Crect x='64' y='54' width='44' height='50' rx='10' fill='%23239BFF'/%3E%3Crect x='68' y='68' width='36' height='31.5' rx='5.5' fill='%23F8FAFF'/%3E%3Cpath d='M90.5 89.2l3.9 3.8 7.1-8.5' fill='none' stroke='%232563EB' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+html{scroll-behavior:smooth;scroll-padding-top:calc(72px + env(safe-area-inset-top,0px))}
+body{background:#F8FAFC;color:#475569;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:#F8FAFC;z-index:60}
+.font-mono-ts{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@keyframes f2cSlideIn{from{transform:translateY(-10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+.toast-anim{animation:f2cSlideIn 180ms cubic-bezier(.16,1,.3,1)}
+@media (prefers-reduced-motion:reduce){.toast-anim{animation:none}html{scroll-behavior:auto}}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #4F46E5;outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useId } = React;
+
+const REPO = "https://github.com/EAZYCODER2415/form2cal/releases/latest";
+const REPO_SRC = "https://github.com/EAZYCODER2415/form2cal";
+
+const Ic = ({ d, size = 18, className = "" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">{d}</svg>
+);
+
+const I = {
+  check: <polyline points="20 6 9 17 4 12" />,
+  scan: <><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>,
+  cal: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+  tag: <><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z" /><circle cx="7" cy="7" r="1" /></>,
+  link: <><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></>,
+  dl: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>,
+  lock: <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>,
+  copy: <><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
+  chev: <polyline points="6 9 12 15 18 9" />,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
+  gh: <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.9a3.4 3.4 0 0 0-.9-2.6c3-.3 6.2-1.5 6.2-6.7a5.2 5.2 0 0 0-1.4-3.6 4.8 4.8 0 0 0-.1-3.6s-1.1-.3-3.7 1.4a12.8 12.8 0 0 0-6.7 0C6.8 2.8 5.7 3.1 5.7 3.1a4.8 4.8 0 0 0-.1 3.6A5.2 5.2 0 0 0 4.2 10.3c0 5.2 3.2 6.4 6.2 6.7a3.4 3.4 0 0 0-.9 2.6V22" />,
+  info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>,
+};
+
+/** Exact Form2Cal extension logo mark matching public/logo.svg and public/icon/128.png */
+function BrandLogo({ size = 28, className = "" }) {
+  const uid = useId().replace(/:/g, "");
+  const arrowId = `f2c-arrow-${uid}`;
+  const calId = `f2c-cal-${uid}`;
+  const barId = `f2c-bar-${uid}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 128 128" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={arrowId} x1="48" y1="32" x2="96" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3B63F6" />
+          <stop offset="55%" stopColor="#22B8FF" />
+          <stop offset="100%" stopColor="#3AF4FF" />
+        </linearGradient>
+        <linearGradient id={calId} x1="62" y1="54" x2="112" y2="106" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3D72FF" />
+          <stop offset="50%" stopColor="#239BFF" />
+          <stop offset="100%" stopColor="#21C6FF" />
+        </linearGradient>
+        <linearGradient id={barId} x1="34" y1="52" x2="54" y2="78" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5B5CEB" />
+          <stop offset="100%" stopColor="#5376F8" />
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="30" fill="#0E1535" />
+      <path d="M24 30C24 25.5817 27.5817 22 32 22H46L60 36V76C60 80.4183 56.4183 84 52 84H32C27.5817 84 24 80.4183 24 76V30Z" fill="#F8FAFF" />
+      <path d="M46 22L60 36H50C47.7909 36 46 34.2091 46 32V22Z" fill="#8B8FF8" />
+      <circle cx="32.5" cy="49" r="3.4" fill="#5947D9" />
+      <rect x="39" y="46.2" width="15" height="5.6" rx="2.8" fill={`url(#${barId})`} />
+      <circle cx="32.5" cy="60.5" r="3.4" fill="#5947D9" />
+      <rect x="39" y="57.7" width="15" height="5.6" rx="2.8" fill={`url(#${barId})`} />
+      <circle cx="32.5" cy="72" r="3.4" fill="#5947D9" />
+      <rect x="39" y="69.2" width="11.5" height="5.6" rx="2.8" fill={`url(#${barId})`} />
+      <path d="M52 29C67 18 89 24 95 44" stroke={`url(#${arrowId})`} strokeWidth="8.5" strokeLinecap="round" />
+      <path d="M84 40.5L96.2 46.5L101.2 34" stroke="#38F2FF" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="64" y="54" width="44" height="50" rx="10" fill={`url(#${calId})`} />
+      <rect x="68" y="68" width="36" height="31.5" rx="5.5" fill="#F8FAFF" />
+      <rect x="74" y="48" width="6" height="12" rx="3" fill="#F8FAFF" stroke="#0E1535" strokeWidth="2" />
+      <rect x="92" y="48" width="6" height="12" rx="3" fill="#F8FAFF" stroke="#0E1535" strokeWidth="2" />
+      <rect x="72" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+      <rect x="82.2" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+      <rect x="92.4" y="72.5" width="7.5" height="7.5" rx="1.8" fill="#BCD6FA" />
+      <rect x="72" y="83" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+      <rect x="82.2" y="83" width="7.5" height="7.5" rx="1.8" fill="#A5B8F6" />
+      <path d="M90.5 89.2L94.4 93L101.5 84.5" stroke="#2563EB" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Exact Google Calendar icon matching src/components/Icons.tsx */
+function GoogleCalendarIcon({ size = 16 }) {
+  const uid = useId().replace(/:/g, "");
+  const topGradId = `gcal-top-${uid}`;
+  const bodyGradId = `gcal-body-${uid}`;
+  const bottomGradId = `gcal-bot-${uid}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={topGradId} x1="10" y1="2" x2="38" y2="10" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#CBE8FF" />
+          <stop offset="100%" stopColor="#B8E0FF" />
+        </linearGradient>
+        <linearGradient id={bodyGradId} x1="24" y1="6" x2="24" y2="45" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#699BFF" />
+          <stop offset="48%" stopColor="#4A92FA" />
+          <stop offset="100%" stopColor="#2684FA" />
+        </linearGradient>
+        <linearGradient id={bottomGradId} x1="24" y1="25" x2="24" y2="45" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#358AF9" />
+          <stop offset="100%" stopColor="#207CF7" />
+        </linearGradient>
+      </defs>
+      <path d="M11 8C11 4.686 13.686 2 17 2H31C34.314 2 37 4.686 37 8V11H11V8Z" fill={`url(#${topGradId})`} />
+      <path d="M12 6H36C40.5 6 43.5 9.2 43.2 14.2C42.9 19.5 41.8 23.2 41.8 26C41.8 28.8 42.9 32.5 43.2 37.8C43.5 42.8 40.5 46 36 46H12C7.5 46 4.5 42.8 4.8 37.8C5.1 32.5 6.2 28.8 6.2 26C6.2 23.2 5.1 19.5 4.8 14.2C4.5 9.2 7.5 6 12 6Z" fill={`url(#${bodyGradId})`} />
+      <path d="M6.2 26C6.2 28.8 5.1 32.5 4.8 37.8C4.5 42.8 7.5 46 12 46H36C40.5 46 43.5 42.8 43.2 37.8C42.9 32.5 41.8 28.8 41.8 26H6.2Z" fill={`url(#${bottomGradId})`} opacity="0.72" />
+      <text x="24" y="33.5" textAnchor="middle" fill="#FFFFFF" fontFamily="Inter, 'Segoe UI', Arial, sans-serif" fontSize="21.5" fontWeight="600" letterSpacing="-0.8">31</text>
+    </svg>
+  );
+}
+
+const Pill = ({ children, c = "indigo" }) => {
+  const m = {
+    indigo: "bg-indigo-50 text-indigo-600 border-indigo-200/70",
+    violet: "bg-violet-50 text-violet-700 border-violet-200/70",
+    amber: "bg-amber-50 text-amber-700 border-amber-200/70",
+    blue: "bg-blue-50 text-blue-600 border-blue-200/70",
+    cyan: "bg-sky-50 text-sky-700 border-sky-200/70",
+    green: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
+    slate: "bg-slate-100 text-slate-600 border-slate-200",
+  };
+  return <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${m[c]}`}>{children}</span>;
+};
+
+const Btn = ({ href, onClick, primary, children, className = "" }) => {
+  const cls = `inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors ${primary ? "bg-[#4F46E5] text-white hover:bg-[#4338CA]" : "bg-white text-slate-800 border border-slate-200 hover:bg-slate-50"} ${className}`;
+  return href ? <a href={href} onClick={onClick} className={cls}>{children}</a> : <button type="button" onClick={onClick} className={cls}>{children}</button>;
+};
+
+function formatSchedulePreview(startVal, endVal, isAllDay) {
+  if (!startVal) return "Date TBD";
+  if (isAllDay) return `${startVal.slice(0, 10)} · All day`;
+  const start = new Date(startVal);
+  if (Number.isNaN(start.getTime())) return startVal;
+  const dateStr = start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const startTime = start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (endVal) {
+    const end = new Date(endVal);
+    if (!Number.isNaN(end.getTime())) {
+      const endTime = end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      return `${dateStr} · ${startTime} – ${endTime}`;
+    }
+  }
+  return `${dateStr} · ${startTime}`;
+}
+
+function Nav() {
+  const links = [["Features", "#features"], ["How it works", "#how"], ["Download", "#download"], ["Privacy", "#privacy"]];
+  return (
+    <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/85 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top,0px)" }}>
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+        <a href="#top" className="flex items-center gap-2.5 font-bold tracking-tight text-[#0F172A]">
+          <BrandLogo size={28} className="rounded-[7px]" />
+          <span>Form2Cal</span>
+          <Pill c="slate">v0.1.0-beta</Pill>
+        </a>
+        <nav className="hidden items-center gap-6 text-sm md:flex">
+          {links.map(([l, h]) => <a key={h} href={h} className="hover:text-[#0F172A]">{l}</a>)}
+          <a href={REPO_SRC} className="flex items-center gap-1.5 hover:text-[#0F172A]"><Ic d={I.gh} size={16} />GitHub</a>
+          <Btn href="#download" primary className="!py-1.5">Download Beta</Btn>
+        </nav>
+        <Btn href="#download" primary className="!py-1.5 md:hidden">Download</Btn>
+      </div>
+    </header>
+  );
+}
+
+/** 1:1 Interactive Hero Demo matching the real Form2Cal LiveStatusBanner & ConfirmationToast */
+function Demo({ syncedEvents, onSyncEvent, onUndoEvent }) {
+  // formState: 'filling' | 'submitted'
+  const [formState, setFormState] = useState("filling");
+  // overlay: 'banner' | 'saved' | 'removed' | 'review' | 'none'
+  const [overlay, setOverlay] = useState("banner");
+  const [prevCompact, setPrevCompact] = useState(null); // 'saved' | 'removed' | 'banner'
+  const [hasSavedOnce, setHasSavedOnce] = useState(false);
+
+  // Real editable fields matching ConfirmationToast.tsx 1:1
+  const [title, setTitle] = useState("SMU AI & Systems Workshop");
+  const [isAllDay, setIsAllDay] = useState(false);
+  const [startValue, setStartValue] = useState("2026-12-31T19:00");
+  const [endValue, setEndValue] = useState("2026-12-31T21:00");
+  const [location, setLocation] = useState("Seminar Room 2-1");
+  const [icsDownloaded, setIcsDownloaded] = useState(false);
+
+  const scheduleText = formatSchedulePreview(startValue, endValue, isAllDay);
+
+  const handleSubmitForm = () => {
+    setFormState("submitted");
+    setHasSavedOnce(true);
+    setPrevCompact("saved");
+    setOverlay("saved");
+    setIcsDownloaded(false);
+    onSyncEvent({
+      id: "demo-smu-workshop",
+      title: title.trim() || "SMU AI & Systems Workshop",
+      category: "Workshop",
+      schedule: scheduleText,
+      location: location.trim(),
+      source: "Google Form",
+      target: "Google Cal",
+    });
+  };
+
+  const handleReplay = () => {
+    setFormState("filling");
+    setOverlay("banner");
+    setPrevCompact(null);
+    setHasSavedOnce(false);
+    setIcsDownloaded(false);
+  };
+
+  const handleSaveFromReview = () => {
+    setHasSavedOnce(true);
+    setPrevCompact("saved");
+    setOverlay("saved");
+    onSyncEvent({
+      id: "demo-smu-workshop",
+      title: title.trim() || "SMU AI & Systems Workshop",
+      category: "Workshop",
+      schedule: scheduleText,
+      location: location.trim(),
+      source: "Google Form",
+      target: "Google Cal",
+    });
+  };
+
+  const handleUndo = () => {
+    setHasSavedOnce(false);
+    setPrevCompact("removed");
+    setOverlay("removed");
+    onUndoEvent("demo-smu-workshop");
+  };
+
+  const handleBackFromReview = () => {
+    if (prevCompact === "saved" || prevCompact === "removed") {
+      setOverlay(prevCompact);
+    } else if (prevCompact === "banner") {
+      setOverlay("banner");
+    } else {
+      setOverlay("none");
+    }
+  };
+
+  const handleToggleAllDay = (checked) => {
+    setIsAllDay(checked);
+    if (checked) {
+      setStartValue((p) => p.slice(0, 10) || "2026-12-31");
+      setEndValue((p) => p.slice(0, 10) || "2026-12-31");
+    } else {
+      setStartValue((p) => `${p.slice(0, 10) || "2026-12-31"}T19:00`);
+      setEndValue((p) => `${p.slice(0, 10) || "2026-12-31"}T21:00`);
+    }
+  };
+
+  const handleDownloadIcs = () => {
+    try {
+      const cleanTitle = title.trim() || "SMU AI & Systems Workshop";
+      const cleanLoc = location.trim();
+      const lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Form2Cal//Browser Extension//EN",
+        "BEGIN:VEVENT",
+        `SUMMARY:${cleanTitle}`,
+        isAllDay ? `DTSTART;VALUE=DATE:${startValue.slice(0, 10).replace(/-/g, "")}` : `DTSTART:${startValue.replace(/[-:]/g, "")}00`,
+        isAllDay ? `DTEND;VALUE=DATE:${endValue.slice(0, 10).replace(/-/g, "")}` : `DTEND:${endValue.replace(/[-:]/g, "")}00`,
+        cleanLoc ? `LOCATION:${cleanLoc}` : "",
+        "DESCRIPTION:Registered via: https://docs.google.com/forms/d/e/smu-ai-systems-rsvp/viewform",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].filter(Boolean).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([lines], { type: "text/calendar;charset=utf-8" }));
+      a.download = "smu-ai-systems-workshop.ics";
+      a.click();
+    } catch (e) {}
+    setIcsDownloaded(true);
+    setTimeout(() => setIcsDownloaded(false), 2000);
+  };
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60">
+      {/* Browser chrome */}
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
+        <span className="h-2.5 w-2.5 rounded-full bg-slate-200" />
+        <span className="h-2.5 w-2.5 rounded-full bg-slate-200" />
+        <span className="h-2.5 w-2.5 rounded-full bg-slate-200" />
+        <div className="font-mono-ts ml-3 flex-1 truncate rounded-md border border-slate-200/80 bg-white px-3 py-1 text-[11.5px] text-slate-500">
+          {formState === "submitted"
+            ? "docs.google.com/forms/d/e/smu-ai-systems-rsvp/formResponse"
+            : "docs.google.com/forms/d/e/smu-ai-systems-rsvp/viewform"}
+        </div>
+      </div>
+
+      {/* Form canvas */}
+      <div className="relative min-h-[470px] bg-[#F8FAFC] p-5 pb-7">
+        {formState === "filling" ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-2 h-1.5 w-16 rounded bg-[#4F46E5]" />
+            <h3 className="text-lg font-semibold text-[#0F172A]">SMU AI &amp; Systems Workshop — RSVP</h3>
+            <p className="mt-1 text-xs text-slate-500">Thu, Dec 31 · 7:00 PM – 9:00 PM · Seminar Room 2-1</p>
+            <div className="mt-4 space-y-3">
+              <div>
+                <span className="text-xs font-medium text-slate-700">Full name</span>
+                <div className="mt-1 rounded-md border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-700">Alex Tan</div>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-slate-700">University email</span>
+                <div className="mt-1 rounded-md border border-slate-200 bg-slate-50/50 px-3 py-2 text-sm text-slate-700">alex.tan@smu.edu.sg</div>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-slate-700">Session timeslot</span>
+                <div className="mt-1.5 flex items-center gap-2 text-sm text-slate-700">
+                  <span className="grid h-4 w-4 place-items-center rounded-full border-2 border-[#4F46E5]">
+                    <span className="h-2 w-2 rounded-full bg-[#4F46E5]" />
+                  </span>
+                  Dec 31, 7:00 PM – 9:00 PM
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button type="button" onClick={handleSubmitForm} className="rounded-lg bg-[#4F46E5] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#4338CA]">
+                Submit
+              </button>
+              <span className="text-xs text-slate-500">Try it: click Submit or Preview Parsed Details</span>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-3 h-1.5 w-16 rounded bg-[#4F46E5]" />
+            <h3 className="text-lg font-semibold text-[#0F172A]">SMU AI &amp; Systems Workshop — RSVP</h3>
+            <p className="mt-2 text-sm text-slate-600">Your response has been recorded.</p>
+            <button type="button" onClick={handleReplay} className="mt-4 text-xs font-medium text-[#4F46E5] underline underline-offset-2 hover:text-[#4338CA]">
+              Submit another response (replay demo)
+            </button>
+          </div>
+        )}
+
+        {/* 1:1 Shadow DOM LiveStatusBanner (upper-right corner while filling form) */}
+        {overlay === "banner" && formState === "filling" && (
+          <div role="status" className="toast-anim absolute right-3 top-3 z-20 w-[min(324px,calc(100%-1.5rem))] rounded-xl border border-emerald-600/30 bg-white p-3 shadow-xl shadow-slate-900/10">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#10B981] ring-4 ring-emerald-500/15" />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold leading-snug tracking-tight text-[#0F172A]">Active — Tracking event details on this page</p>
+                  <p className="mt-0.5 truncate text-xs font-medium text-slate-600">{title}</p>
+                  <p className="font-mono-ts mt-0.5 truncate text-[11px] text-slate-500">
+                    {scheduleText}{location ? ` · ${location}` : ""}
+                  </p>
+                </div>
+              </div>
+              <button type="button" aria-label="Close status banner" onClick={() => setOverlay("none")} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[17px] leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700">×</button>
+            </div>
+            <div className="mt-2 pl-[18px]">
+              <button
+                type="button"
+                onClick={() => { setPrevCompact("banner"); setOverlay("review"); }}
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#4F46E5] transition-colors hover:bg-slate-50"
+              >
+                Preview Parsed Details
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 1:1 Shadow DOM ConfirmationToast — Compact Saved View */}
+        {overlay === "saved" && (
+          <div role="status" aria-live="polite" className="toast-anim absolute right-3 top-3 z-20 w-[min(368px,calc(100%-1.5rem))] rounded-xl border border-slate-200 bg-white p-[15px] shadow-2xl shadow-slate-900/15">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[13px] font-bold text-emerald-600">✓</span>
+                <h4 className="text-[17px] font-bold leading-tight tracking-[-0.02em] text-[#0F172A]">Added to Google Calendar</h4>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setOverlay("none")} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[17px] leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700">×</button>
+            </div>
+            <div className="mt-2.5 flex flex-col gap-1 pl-[34px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[14px] font-semibold leading-snug text-[#0F172A]">{title || "Untitled Event"}</span>
+                <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-[#4F46E5]">Workshop</span>
+              </div>
+              <span className="font-mono-ts text-[12px] text-slate-500">
+                {scheduleText}{location ? ` · ${location}` : ""}
+              </span>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-1.5 pl-[34px]">
+              <button type="button" onClick={handleUndo} className="rounded-[7px] px-2.5 py-1.5 text-[12.5px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0F172A]">
+                Undo
+              </button>
+              <button type="button" onClick={() => { setPrevCompact("saved"); setOverlay("review"); }} className="rounded-[7px] border border-slate-300 bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#0F172A] transition-colors hover:bg-slate-50">
+                View / Edit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 1:1 Shadow DOM ConfirmationToast — Compact Removed (Undo) View */}
+        {overlay === "removed" && (
+          <div role="status" aria-live="polite" className="toast-anim absolute right-3 top-3 z-20 w-[min(368px,calc(100%-1.5rem))] rounded-xl border border-slate-200 bg-white p-[15px] shadow-2xl shadow-slate-900/15">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[14px] font-bold text-slate-500">−</span>
+                <h4 className="text-[17px] font-bold leading-tight tracking-[-0.02em] text-[#0F172A]">Removed from Calendar</h4>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setOverlay("none")} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[17px] leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700">×</button>
+            </div>
+            <div className="mt-2.5 flex flex-col gap-1 pl-[34px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[14px] font-semibold leading-snug text-[#0F172A]">{title || "Untitled Event"}</span>
+                <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-[#4F46E5]">Workshop</span>
+              </div>
+              <span className="font-mono-ts text-[12px] text-slate-500">
+                {scheduleText}{location ? ` · ${location}` : ""}
+              </span>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-1.5 pl-[34px]">
+              <button type="button" onClick={() => { setPrevCompact("removed"); setOverlay("review"); }} className="rounded-[7px] border border-slate-300 bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#0F172A] transition-colors hover:bg-slate-50">
+                View / Edit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 1:1 Shadow DOM ConfirmationToast — Full Editable View / Edit Card */}
+        {overlay === "review" && (
+          <div role="dialog" aria-label="Form2Cal Event Details" className="toast-anim absolute right-3 top-3 z-20 w-[min(372px,calc(100%-1.5rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/15">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-[#F8FAFC] px-3.5 py-3">
+              <div className="flex items-center gap-2">
+                <BrandLogo size={24} className="rounded-md" />
+                <span className="text-[15px] font-bold tracking-tight text-[#0F172A]">Form2Cal</span>
+                <span className="inline-flex items-center rounded-full bg-blue-600/10 px-2 py-0.5 text-[11px] font-medium text-[#2563EB]">Google Form</span>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setOverlay("none")} className="flex h-6 w-6 items-center justify-center rounded-md text-[17px] leading-none text-slate-400 hover:bg-slate-200/70 hover:text-slate-700">×</button>
+            </div>
+
+            <div className="flex flex-col gap-2.5 p-3.5 text-[13px]">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="demo-title" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Event Title</label>
+                  <span className="inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-[#4F46E5]">Workshop</span>
+                </div>
+                <input
+                  id="demo-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full rounded-[7px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13.5px] text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-slate-600">
+                    <input type="checkbox" checked={isAllDay} onChange={(e) => handleToggleAllDay(e.target.checked)} className="accent-[#4F46E5]" />
+                    <span>All-day event</span>
+                  </label>
+                  <span className="font-mono-ts text-[10.5px] text-slate-500">Asia/Singapore</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="demo-start" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Start</label>
+                    <input
+                      id="demo-start"
+                      type={isAllDay ? "date" : "datetime-local"}
+                      value={startValue}
+                      onChange={(e) => setStartValue(e.target.value)}
+                      className="font-mono-ts w-full rounded-[7px] border border-slate-200 bg-white px-2 py-1.5 text-[11.5px] text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="demo-end" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">End</label>
+                    <input
+                      id="demo-end"
+                      type={isAllDay ? "date" : "datetime-local"}
+                      value={endValue}
+                      onChange={(e) => setEndValue(e.target.value)}
+                      className="font-mono-ts w-full rounded-[7px] border border-slate-200 bg-white px-2 py-1.5 text-[11.5px] text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="demo-loc" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Location / Link</label>
+                <input
+                  id="demo-loc"
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="Add room, venue, or Zoom link"
+                  className="w-full rounded-[7px] border border-slate-200 bg-white px-2.5 py-1.5 text-[13.5px] text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+                />
+              </div>
+
+              {/* Beta scope: Google Calendar direct sync active */}
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Target Calendar</span>
+                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#2563EB]">
+                    <GoogleCalendarIcon size={16} />
+                    Google Calendar
+                  </span>
+                  <span className="text-[11px] text-slate-500">Primary Calendar</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSaveFromReview}
+                  className="flex-1 rounded-[7px] bg-[#4F46E5] px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#4338CA]"
+                >
+                  {hasSavedOnce ? "Save Changes" : "Add to Calendar"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadIcs}
+                  className="rounded-[7px] border border-slate-300 bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-[#0F172A] transition-colors hover:bg-slate-50"
+                >
+                  {icsDownloaded ? "Downloaded ✓" : "Download .ics"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackFromReview}
+                  className="rounded-[7px] px-2 py-1.5 text-[12.5px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#0F172A]"
+                >
+                  Back
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 1:1 Extension Popup Preview (360px wide) matching src/entrypoints/popup/App.tsx */
+function PopupPreview({ events }) {
+  const [active, setActive] = useState(true);
+  return (
+    <div className="mx-auto w-full max-w-[360px] overflow-hidden rounded-xl border border-slate-200 bg-[#F8FAFC] shadow-lg shadow-slate-200/70">
+      {/* Popup Header */}
+      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3.5 py-3">
+        <div className="flex items-center gap-2.5">
+          <BrandLogo size={28} className="rounded-[7px]" />
+          <div className="flex flex-col">
+            <span className="text-[15px] font-bold leading-tight tracking-tight text-[#0F172A]">Form2Cal</span>
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500">
+              <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-[#059669]" : "bg-slate-400"}`} />
+              {active ? "Active" : "Paused"}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={active}
+            aria-label="Toggle Form2Cal active status"
+            onClick={() => setActive(!active)}
+            className={`relative h-5 w-9 rounded-full transition-colors ${active ? "bg-[#4F46E5]" : "bg-slate-300"}`}
+          >
+            <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${active ? "translate-x-4" : ""}`} />
+          </button>
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-500" aria-hidden="true">
+            <Ic d={I.gear} size={14} />
+          </span>
+        </div>
+      </div>
+
+      {/* Popup Body */}
+      <div className="flex flex-col gap-2.5 p-3.5">
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <span>Recent Synced Events</span>
+          <span>{events.length} / 5</span>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {events.map((ev) => (
+            <div key={ev.id} className="flex flex-col gap-1.5 rounded-[9px] border border-slate-200 bg-white p-3">
+              <h4 className="text-[14px] font-semibold leading-snug tracking-tight text-[#0F172A]">{ev.title}</h4>
+              <div className="font-mono-ts text-[12px] font-medium text-slate-600">{ev.schedule}</div>
+              {ev.location && <div className="truncate text-[12px] text-slate-500">{ev.location}</div>}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  {ev.category && (
+                    <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {ev.category}
+                    </span>
+                  )}
+                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${ev.source === "MS Form" ? "bg-sky-500/10 text-[#0284C7]" : "bg-blue-600/10 text-[#2563EB]"}`}>
+                    {ev.source}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-600/10 py-0.5 pl-1.5 pr-2 text-[11px] font-medium text-[#2563EB]">
+                    <GoogleCalendarIcon size={12} />
+                    {ev.target}
+                  </span>
+                </div>
+                <span className="whitespace-nowrap text-[11px] font-medium text-[#4F46E5]">Open in Calendar ↗</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Popup Footer */}
+      <div className="flex items-center justify-between border-t border-slate-200 bg-white px-3.5 py-2.5 text-[11px] text-slate-500">
+        <span>Auto-sync ready</span>
+        <span className="text-[11.5px] font-medium text-[#4F46E5]">Settings →</span>
+      </div>
+    </div>
+  );
+}
+
+function Hero({ syncedEvents, onSyncEvent, onUndoEvent }) {
+  return (
+    <section id="top" className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-14 lg:grid-cols-2 lg:pt-20">
+      <div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+          Built for Google Forms &amp; Microsoft Forms • 100% Local Privacy
+        </span>
+        <h1 className="mt-5 text-4xl font-bold leading-[1.1] tracking-tight text-[#0F172A] sm:text-5xl">
+          Never miss a workshop or hackathon you just signed up for.
+        </h1>
+        <p className="mt-5 max-w-xl text-lg leading-relaxed">
+          Form2Cal automatically captures event titles, dates, times, and venues the moment you submit a registration form—syncing straight to Google Calendar or exporting a 1-click .ics file.
+        </p>
+        <div className="mt-7 flex flex-wrap gap-3">
+          <Btn href="#download" primary><Ic d={I.dl} />Download Beta (.zip)</Btn>
+          <Btn href="#how">See How It Works</Btn>
+        </div>
+        <p className="mt-6 text-sm text-slate-500">Zero external servers • Works on Chrome, Brave &amp; Edge • Free &amp; Open Source</p>
+      </div>
+      <Demo syncedEvents={syncedEvents} onSyncEvent={onSyncEvent} onUndoEvent={onUndoEvent} />
+    </section>
+  );
+}
+
+function How() {
+  const steps = [
+    ["01", "Connect or go zero-auth", "Link your Google Calendar in one click, or skip sign-in and use universal .ics downloads anytime."],
+    ["02", "Sign up as usual", "Fill out any single-page or multi-page event form on Google Forms or Microsoft Forms."],
+    ["03", "Auto-synced on submit", "Form2Cal detects the event details on submission, adds it to your calendar with a reminder, and lets you Undo or inspect the source link anytime."],
+  ];
+  return (
+    <section id="how" className="border-y border-slate-200 bg-white py-20">
+      <div className="mx-auto max-w-6xl px-5">
+        <h2 className="text-3xl font-bold tracking-tight text-[#0F172A]">Three steps, then you forget it exists</h2>
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {steps.map(([n, t, d]) => (
+            <div key={n} className="rounded-xl border border-slate-200 bg-slate-50 p-6">
+              <span className="text-sm font-semibold text-[#4F46E5]">{n}</span>
+              <h3 className="mt-3 text-lg font-semibold text-[#0F172A]">{t}</h3>
+              <p className="mt-2 text-sm leading-relaxed">{d}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Features({ syncedEvents }) {
+  const f = [
+    [I.scan, "Smart form detection", "Extracts event titles, dates, times, and venues across single-page and multi-page forms, including “Start Now” intro screens and selected timeslot choices.", "md:col-span-2", null],
+    [I.cal, "Direct Google Calendar sync", "Choose your target sub-calendar (Personal, University, Club) and a default reminder.", "", ["15m", "30m", "1h"]],
+    [I.tag, "Event-type badges", "Tags events right on the confirmation toast so you catch wrong-form signups immediately.", "", ["Hackathon", "Workshop", "Networking / Mixer", "Seminar"]],
+    [I.link, "Source form traceability", "Embeds the original registration URL in your calendar event description so you can always verify what you signed up for.", "md:col-span-2", null],
+    [I.dl, "Universal 1-click .ics export", "Works with Microsoft Outlook, Apple Calendar, and Google Calendar with no login, and doubles as an instant offline fallback.", "", null],
+    [I.lock, "Strict local-first privacy", "All DOM parsing and OAuth tokens stay inside chrome.storage.local. No developer servers, no analytics, no data collection.", "md:col-span-2", null],
+  ];
+  const tagColor = { Hackathon: "violet", Workshop: "indigo", "Networking / Mixer": "amber", Seminar: "cyan" };
+  return (
+    <section id="features" className="mx-auto max-w-6xl px-5 py-20">
+      <div className="grid items-start gap-10 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <h2 className="text-3xl font-bold tracking-tight text-[#0F172A]">Made for the way students actually sign up</h2>
+          <p className="mt-3 max-w-xl text-base leading-relaxed">
+            Every captured event stays one click away inside your toolbar popup—complete with source platform badges, event categories, and direct calendar links.
+          </p>
+        </div>
+        <div className="lg:col-span-5">
+          <PopupPreview events={syncedEvents} />
+        </div>
+      </div>
+
+      <div className="mt-12 grid gap-5 md:grid-cols-3">
+        {f.map(([ic, t, d, span, tags]) => (
+          <div key={t} className={`rounded-xl border border-slate-200 bg-white p-6 ${span}`}>
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-indigo-50 text-[#4F46E5]"><Ic d={ic} /></span>
+            <h3 className="mt-4 font-semibold text-[#0F172A]">{t}</h3>
+            <p className="mt-2 text-sm leading-relaxed">{d}</p>
+            {tags && <div className="mt-4 flex flex-wrap gap-1.5">{tags.map((x) => <Pill key={x} c={tagColor[x] || "slate"}>{x}</Pill>)}</div>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Download() {
+  const [copied, setCopied] = useState(false);
+  const [notes, setNotes] = useState(true);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText("chrome://extensions"); } catch (e) {}
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+  return (
+    <section id="download" className="mx-auto max-w-6xl px-5 pb-20">
+      <div className="rounded-2xl border border-indigo-100 bg-white p-6 shadow-lg shadow-indigo-100/60 sm:p-10">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight text-[#0F172A]">Install the beta</h2>
+            <p className="mt-2">Takes about a minute. No Chrome Web Store account needed.</p>
+          </div>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <Btn href={REPO} primary><Ic d={I.dl} />Download Form2Cal v0.1.0-beta (.zip)</Btn>
+            <a href={REPO_SRC} className="text-sm font-medium text-[#4F46E5] hover:underline">View Source on GitHub</a>
+          </div>
+        </div>
+        <div className="mt-8 grid gap-8 lg:grid-cols-2">
+          <ol className="space-y-4">
+            {[
+              <>Download and unzip <code className="font-mono-ts rounded bg-slate-100 px-1.5 py-0.5 text-[13px] text-[#0F172A]">form2cal-v0.1.0-beta.zip</code>.</>,
+              <>Open <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 align-middle text-xs font-medium text-slate-700 hover:bg-slate-100"><Ic d={copied ? I.check : I.copy} size={13} />{copied ? "Copied!" : "Click to copy chrome://extensions"}</button> in Chrome, Brave, or Edge.</>,
+              <>Toggle <b className="text-[#0F172A]">Developer mode</b> ON in the top-right corner.</>,
+              <>Click <b className="text-[#0F172A]">Load unpacked</b> and select the unzipped folder.</>,
+            ].map((c, i) => (
+              <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#4F46E5] text-xs font-semibold text-white">{i + 1}</span>
+                <span className="pt-0.5">{c}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="self-start rounded-xl border border-amber-200 bg-amber-50/60">
+            <button type="button" onClick={() => setNotes(!notes)} aria-expanded={notes} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm font-semibold text-amber-900">
+              <span className="flex items-center gap-2"><Ic d={I.info} size={16} />Tester notes</span>
+              <Ic d={I.chev} size={16} className={notes ? "rotate-180 transition-transform" : "transition-transform"} />
+            </button>
+            {notes && (
+              <div className="space-y-3 px-4 pb-4 text-sm leading-relaxed text-amber-900/90">
+                <p><b>Unverified-app prompt:</b> during the beta, Google may warn that the app is unverified. Click <i>Advanced → Go to Form2Cal</i> to continue.</p>
+                <p><b>Outlook Calendar:</b> click <b>View / Edit</b> → <b>Download .ics</b> on the confirmation toast and open the file in Outlook.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FAQ() {
+  const q = [
+    ["Does Form2Cal read my personal form answers or send data to a server?", "No. Form detection runs 100% locally in your browser. Event details go only to the calendar you chose, and only when you submit a registration form. There are no Form2Cal servers and no analytics."],
+    ["Does it work on Microsoft Forms and Outlook?", "Yes. Microsoft Forms is detected automatically. Events sync directly to Google Calendar, or you can export a 1-click .ics file for Outlook and Apple Calendar."],
+    ["What if I accidentally sign up for the wrong event?", "Press Undo on the toast that appears after you submit, or open the form link embedded in the calendar event to check what you signed up for."],
+  ];
+  return (
+    <section id="privacy" className="border-t border-slate-200 bg-white py-20">
+      <div className="mx-auto max-w-3xl px-5">
+        <h2 className="text-3xl font-bold tracking-tight text-[#0F172A]">Questions, and our privacy promise</h2>
+        <div className="mt-8 divide-y divide-slate-200 rounded-xl border border-slate-200">
+          {q.map(([a, b]) => (
+            <details key={a} className="group px-5 py-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-medium text-[#0F172A]">
+                {a}
+                <Ic d={I.chev} className="shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+              <p className="mt-3 text-sm leading-relaxed">{b}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="border-t border-slate-200 py-8 text-sm">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5">
+        <div className="flex items-center gap-2.5">
+          <BrandLogo size={24} className="rounded-md" />
+          <b className="text-[#0F172A]">Form2Cal</b>
+          <span>© 2026 Form2Cal</span>
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <a href="./privacy.html" className="hover:text-[#0F172A]">Privacy Policy</a>
+          <a href={REPO_SRC} className="hover:text-[#0F172A]">GitHub Repository</a>
+          <a href="mailto:thames2415@gmail.com" className="hover:text-[#0F172A]">thames2415@gmail.com</a>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function Page() {
+  const [syncedEvents, setSyncedEvents] = useState([
+    {
+      id: "demo-smu-workshop",
+      title: "SMU AI & Systems Workshop",
+      category: "Workshop",
+      schedule: "Thu, Dec 31 · 7:00 PM – 9:00 PM",
+      location: "Seminar Room 2-1",
+      source: "Google Form",
+      target: "Google Cal",
+    },
+    {
+      id: "demo-hackathon",
+      title: "Campus FinTech Hackathon 2026",
+      category: "Hackathon",
+      schedule: "Sat, Jan 10 · 9:00 AM – 6:00 PM",
+      location: "SCIS1 Hall 1",
+      source: "MS Form",
+      target: "Google Cal",
+    },
+  ]);
+
+  const handleSyncEvent = (ev) => {
+    setSyncedEvents((prev) => [ev, ...prev.filter((item) => item.id !== ev.id)].slice(0, 5));
+  };
+
+  const handleUndoEvent = (id) => {
+    setSyncedEvents((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  return (
+    <>
+      <Nav />
+      <main>
+        <Hero syncedEvents={syncedEvents} onSyncEvent={handleSyncEvent} onUndoEvent={handleUndoEvent} />
+        <How />
+        <Features syncedEvents={syncedEvents} />
+        <Download />
+        <FAQ />
+      </main>
+      <Footer />
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<Page />);
+</script>
+</body>
+</html>
