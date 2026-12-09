@@ -319,6 +319,7 @@ export default defineBackground(() => {
           const classified = classifyCalendarError(err);
           sendResponse({
             success: false,
+            errorCode: classified.code,
             error: classified.userMessage,
           } satisfies FetchCalendarsResponse);
         });

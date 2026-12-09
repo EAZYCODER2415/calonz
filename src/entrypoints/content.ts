@@ -180,14 +180,21 @@ function isSubmitTriggerElement(target: EventTarget | null, platform: FormPlatfo
   }
 
   if (platform === 'microsoft-forms') {
-    if (target.closest('button[data-automation-id="submitButton"]')) {
-      return true;
+    const autoSubmit = target.closest('[data-automation-id*="submit" i]');
+    if (autoSubmit) {
+      const autoId = (autoSubmit.getAttribute('data-automation-id') ?? '').toLowerCase();
+      if (!autoId.includes('another')) {
+        return true;
+      }
     }
-    const btn = target.closest('button');
+    const btn = target.closest('button, div[role="button"]');
     if (btn) {
       const label = (btn.textContent ?? '').replace(/\s+/g, ' ').trim();
       const aria = (btn.getAttribute('aria-label') ?? '').trim();
-      if (/^submit$/i.test(label) || /^submit$/i.test(aria)) {
+      if (
+        /^submit(\s+(form|response|registration))?$/i.test(label) ||
+        /^submit(\s+(form|response|registration))?$/i.test(aria)
+      ) {
         return true;
       }
     }
@@ -214,14 +221,19 @@ function hasVisibleSubmitButton(platform: FormPlatform): boolean {
   }
 
   if (platform === 'microsoft-forms') {
-    if (document.querySelector('button[data-automation-id="submitButton"]')) {
+    if (document.querySelector('[data-automation-id="submitButton"]')) {
       return true;
     }
-    const buttons = document.querySelectorAll('button, input[type="submit"]');
+    const buttons = document.querySelectorAll('button, div[role="button"], input[type="submit"]');
     return Array.from(buttons).some((el) => {
       if (el instanceof HTMLElement && el.offsetParent === null) return false;
       const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-      return /^submit$/i.test(text) || el.matches('input[type="submit"]');
+      const aria = (el.getAttribute('aria-label') ?? '').trim();
+      return (
+        /^submit(\s+(form|response|registration))?$/i.test(text) ||
+        /^submit(\s+(form|response|registration))?$/i.test(aria) ||
+        el.matches('input[type="submit"]')
+      );
     });
   }
 
@@ -292,6 +304,8 @@ export default defineContentScript({
     let lastStepTransitionTime = 0;
     let hasSubmitted = false;
     let confirmationHandled = false;
+    let inFlightPendingEvent: ExtractedEvent | null = null;
+    let inFlightSavePromise: Promise<void> | null = null;
     let evalTimer: number | undefined;
     let inputSyncTimer: number | undefined;
 
@@ -339,43 +353,104 @@ export default defineContentScript({
       });
     };
 
+    const generateSubmissionId = (): string =>
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `f2c-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
     const handleConfirmationView = async () => {
       if (confirmationHandled) return;
       confirmationHandled = true;
 
-      if (activeOverlayKind === 'banner') {
-        unmountOverlay();
+      const wasBannerVisible = activeOverlayKind === 'banner';
+      const draftBeforeClear =
+        accumulatedSnapshot && !accumulatedSnapshot.isConfirmationPage
+          ? accumulatedSnapshot
+          : await loadDraft(formKey);
+
+      if (inFlightSavePromise) {
+        try {
+          await inFlightSavePromise;
+        } catch {
+          // Proceed with in-memory fallback below
+        }
+      }
+
+      const settings = await loadSettings();
+      if (!settings.enabled) {
+        if (activeOverlayKind === 'banner') unmountOverlay();
+        await clearDraft(formKey);
+        hasCrossPageDraft = false;
+        inFlightPendingEvent = null;
+        return;
+      }
+
+      let eventToShow: ExtractedEvent | null = null;
+
+      if (inFlightPendingEvent) {
+        eventToShow = inFlightPendingEvent;
+        inFlightPendingEvent = null;
+      } else {
+        const unconsumed = await getUnconsumedPendingEvent();
+        if (unconsumed) {
+          const eventFormKey = getCanonicalFormKey(unconsumed.sourcePlatform, unconsumed.sourceUrl);
+          const isSameForm = eventFormKey === formKey;
+          const extractedAgeMs = Date.now() - new Date(unconsumed.extractedAt).getTime();
+          const isRecentSamePlatform =
+            unconsumed.sourcePlatform === platform &&
+            extractedAgeMs >= 0 &&
+            extractedAgeMs <= RECENT_PENDING_WINDOW_MS;
+
+          if (isSameForm || isRecentSamePlatform) {
+            eventToShow = unconsumed;
+          }
+        }
+      }
+
+      // SPA fallback (especially for Microsoft Forms): if the form transitioned in-place to
+      // the thank-you view without a matching submit-button hook firing, extract directly
+      // from the accumulated pre-submit snapshot so the live banner becomes a confirmation toast.
+      if (!eventToShow && draftBeforeClear && !draftBeforeClear.isConfirmationPage) {
+        const fallbackGk = activeGatekeeper ?? evaluateEventForm(draftBeforeClear);
+        if (fallbackGk.isEventForm || wasBannerVisible) {
+          const submissionId = generateSubmissionId();
+          const fallbackEvent = extractEvent(
+            draftBeforeClear,
+            fallbackGk,
+            new Date(),
+            submissionId,
+          );
+          console.log(
+            '[Form2Cal] Submission captured (spa-confirmation-fallback) — ExtractedEvent:',
+            fallbackEvent,
+          );
+          try {
+            await savePendingSubmission(fallbackEvent);
+          } catch {
+            // Still render toast even if storage write fails transiently
+          }
+          eventToShow = fallbackEvent;
+        }
       }
 
       await clearDraft(formKey);
       hasCrossPageDraft = false;
 
-      const settings = await loadSettings();
-      if (!settings.enabled) return;
-
-      const unconsumed = await getUnconsumedPendingEvent();
-      if (!unconsumed) return;
-
-      const eventFormKey = getCanonicalFormKey(unconsumed.sourcePlatform, unconsumed.sourceUrl);
-      const isSameForm = eventFormKey === formKey;
-      const extractedAgeMs = Date.now() - new Date(unconsumed.extractedAt).getTime();
-      const isRecentSamePlatform =
-        unconsumed.sourcePlatform === platform &&
-        extractedAgeMs >= 0 &&
-        extractedAgeMs <= RECENT_PENDING_WINDOW_MS;
-
-      if (!isSameForm && !isRecentSamePlatform) {
+      if (!eventToShow) {
+        if (activeOverlayKind === 'banner') {
+          unmountOverlay();
+        }
         return;
       }
 
       // Mark consumed immediately before mounting so refreshes never duplicate the toast or save
-      await markSubmissionConsumed(unconsumed.submissionId);
+      await markSubmissionConsumed(eventToShow.submissionId);
 
       const resolvedTarget = resolveActiveCalendar(settings);
       const defaultTarget: CalendarTarget = resolvedTarget ?? settings.preferredCalendar;
       const reviewBeforeSaving = settings.reviewBeforeSaving || resolvedTarget === null;
 
-      mountConfirmationToast(unconsumed, {
+      mountConfirmationToast(eventToShow, {
         defaultTarget,
         reviewBeforeSaving,
       });
@@ -408,6 +483,7 @@ export default defineContentScript({
           !result.signals.negativePenalties.matched &&
           (result.signals.temporal.matched || result.signals.eventSemantics.matched);
         if (hasPartialContinuitySignals) {
+          attachSubmitHooks();
           showInPageLiveBanner(result);
         }
       }
@@ -421,7 +497,15 @@ export default defineContentScript({
     };
 
     const captureAndPersist = (triggerSource: string) => {
-      if (!activeGatekeeper) return;
+      const effectiveGatekeeper =
+        activeGatekeeper ??
+        (accumulatedSnapshot && !accumulatedSnapshot.isConfirmationPage
+          ? evaluateEventForm(accumulatedSnapshot)
+          : null);
+
+      if (!effectiveGatekeeper || (!effectiveGatekeeper.isEventForm && activeOverlayKind !== 'banner')) {
+        return;
+      }
 
       // Guard against multi-page Google Forms "Next" button firing a native <form> submit event
       if (triggerSource === 'form-submit') {
@@ -446,15 +530,19 @@ export default defineContentScript({
       }
 
       const liveSnapshot = readFormSnapshot(platform);
-      const mergedSnapshot = mergeFormSnapshots(accumulatedSnapshot, liveSnapshot);
+      const mergedSnapshot = liveSnapshot.isConfirmationPage
+        ? (accumulatedSnapshot ?? liveSnapshot)
+        : mergeFormSnapshots(accumulatedSnapshot, liveSnapshot);
       accumulatedSnapshot = mergedSnapshot;
 
-      const submissionId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `f2c-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-
-      const extractedEvent = extractEvent(mergedSnapshot, activeGatekeeper, new Date(), submissionId);
+      const submissionId = generateSubmissionId();
+      const extractedEvent = extractEvent(
+        mergedSnapshot,
+        effectiveGatekeeper,
+        new Date(),
+        submissionId,
+      );
+      inFlightPendingEvent = extractedEvent;
 
       void clearDraft(formKey);
       hasCrossPageDraft = false;
@@ -464,13 +552,18 @@ export default defineContentScript({
         extractedEvent,
       );
 
-      void savePendingSubmission(extractedEvent)
+      inFlightSavePromise = savePendingSubmission(extractedEvent)
         .then(() => {
-          confirmationHandled = false;
-          scheduleEvaluation();
+          if (activeOverlayKind !== 'toast') {
+            confirmationHandled = false;
+            scheduleEvaluation();
+          }
         })
         .catch((err) => {
           console.error('[Form2Cal] Failed to save pendingEvent to chrome.storage.local:', err);
+        })
+        .finally(() => {
+          inFlightSavePromise = null;
         });
     };
 
@@ -539,6 +632,7 @@ export default defineContentScript({
       if (confirmationHandled) {
         confirmationHandled = false;
         hasSubmitted = false;
+        inFlightPendingEvent = null;
         bannerClosedByUser = false;
         activeGatekeeper = null;
         accumulatedSnapshot = null;
@@ -598,6 +692,7 @@ export default defineContentScript({
         }
         showInPageLiveBanner(result);
       } else if (hasPartialContinuitySignals) {
+        attachSubmitHooks();
         showInPageLiveBanner(result);
       }
     };

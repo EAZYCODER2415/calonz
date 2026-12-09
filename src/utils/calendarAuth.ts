@@ -223,12 +223,39 @@ async function safeFetch(
   }
 }
 
+function parseValidTokenProxyUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalDev =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalDev) {
+      return '';
+    }
+    // Never treat a virtual *.chromiumapp.org OAuth redirect URI as an HTTP token proxy server
+    if (/\.chromiumapp\.org$/i.test(parsed.hostname)) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    // Ignore invalid non-URL values (e.g., an accidentally pasted OAuth client secret)
+    return '';
+  }
+}
+
 function getProviderConfig(provider: CalendarTarget) {
   if (provider === 'google') {
     const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
     const rawProxyUrl = (import.meta.env.VITE_GOOGLE_TOKEN_PROXY_URL ?? '').trim();
-    // Never treat a virtual *.chromiumapp.org OAuth redirect URI as an HTTP token proxy server
-    const proxyUrl = /\.chromiumapp\.org\b/i.test(rawProxyUrl) ? '' : rawProxyUrl;
+    const proxyUrl = parseValidTokenProxyUrl(rawProxyUrl);
+    if (rawProxyUrl && !proxyUrl) {
+      console.warn(
+        '[Form2Cal Auth] Ignoring invalid VITE_GOOGLE_TOKEN_PROXY_URL (must be an https:// proxy URL, never a client secret or chromiumapp.org redirect). Using direct OAuth flow.',
+      );
+    }
     const tokenEndpoint = proxyUrl || GOOGLE_DEFAULT_TOKEN_ENDPOINT;
 
     if (!clientId) {

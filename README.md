@@ -32,7 +32,7 @@ University students constantly register for workshops, hackathons, club recruitm
 - **Zero-Intrusion Heuristic Gatekeeper:** Combines temporal inputs/`chrono-node` NLP parsing, attendee identity fields (email, full name, student/matric ID, Telegram/Discord handle), and event semantics—while suppressing non-event surveys, Likert scales, and post-event feedback forms with past-only dates.
 - **Multi-Page & "Start Now" Continuity:** Preserves titles, venue hints, descriptions, and selections across Microsoft Forms cover screens and multi-section Google Forms using `chrome.storage.session` keyed by canonical form URL.
 - **Selection-Aware Extraction & Smart Defaults:** Prioritizes user-selected radio/dropdown timeslots over generic header dates, applies context-aware fallback durations (`+2h` for workshops/hackathons, `+1h` otherwise), formats all-day events cleanly, anchors the local IANA timezone, classifies events (`Hackathon`, `Workshop`, `Networking / Mixer`, `Seminar`, `Event`), and appends `Registered via: <formUrl>` to every event description.
-- **Live Dual Calendar Sync (OAuth 2.0 PKCE):** Connects to **Google Calendar API v3** and **Microsoft Graph API v1.0** with sub-calendar selection, custom default reminders (`15m`, `30m`, `1h`, or calendar default), automatic token refresh, and single-retry `401` recovery.
+- **Live Dual Calendar Sync (OAuth 2.0):** Connects to **Google Calendar API v3** and **Microsoft Graph API v1.0** with full **My Calendars** & **Other Calendars** sub-calendar selection, custom default reminders (`15m`, `30m`, `1h`, or calendar default), automatic token renewal/refresh, and single-retry `401` recovery.
 - **Shadow-DOM In-Page UI & Resilient Fallbacks:**
   - Compact top-right **Live Status Banner** when actively tracking an event form (with **Preview Parsed Details**).
   - Post-submit **Confirmation Toast** with instant auto-add + **`Undo`** / **`View / Edit`**, optional *"Show work before submission"* review mode, refresh-safe `submissionId` idempotency, and graceful error recovery (institutional admin consent blocks, expired sessions, offline mode) with 1-click RFC 5545 **`.ics` download**.
@@ -47,8 +47,8 @@ University students constantly register for workshops, hackathons, club recruitm
 | **Extension Framework** | [WXT](https://wxt.dev/) (Manifest V3) | Single-codebase Chrome & Edge MV3 builds with service worker lifecycle |
 | **UI & Language** | React 19, TypeScript, Vite, Scoped CSS | Lightweight Shadow DOM toast, `360×480px` Popup, and Settings page (no heavy UI frameworks) |
 | **Date / NLP Parsing** | [`chrono-node`](https://github.com/wanasit/chrono) | Local natural-language date/time range extraction with zero backend latency |
-| **Authentication** | `chrome.identity.launchWebAuthFlow` + Web Crypto API | OAuth 2.0 `S256` PKCE for Google & Microsoft Entra ID without bundling client secrets |
-| **Calendar APIs** | Google Calendar API v3 & Microsoft Graph API v1.0 | Live event creation, in-place updates, undo deletion, and writable calendar listing |
+| **Authentication** | `chrome.identity.launchWebAuthFlow` + Web Crypto API | Direct browser OAuth for Google (optional `https://` proxy for PKCE) & OAuth 2.0 `S256` PKCE for Microsoft Entra ID—zero client secrets in the bundle |
+| **Calendar APIs** | Google Calendar API v3 & Microsoft Graph API v1.0 | Live event creation, in-place updates, undo deletion, and paginated My Calendars / Other Calendars listing |
 | **Extension Storage** | `chrome.storage.sync`, `.local`, `.session` | Synced user preferences, local OAuth tokens & last 5 synced events, and ephemeral multi-page drafts |
 
 ---
@@ -105,7 +105,7 @@ Form2Cal reads all OAuth configuration at build time from a root `.env` file via
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
 | `VITE_GOOGLE_CLIENT_ID` | For Google Sync | *(empty)* | Google Cloud OAuth 2.0 Client ID configured with `calendar.events` & `calendar.readonly` scopes |
-| `VITE_GOOGLE_TOKEN_PROXY_URL` | Optional | `https://oauth2.googleapis.com/token` | Optional edge proxy URL (e.g., Cloudflare Worker) if routing Google token exchange/refresh server-side |
+| `VITE_GOOGLE_TOKEN_PROXY_URL` | Optional *(leave empty)* | *(empty — direct browser OAuth)* | **Leave empty** for client-only builds (uses direct `launchWebAuthFlow` without a backend). Only set this to a real `https://` backend/edge proxy URL (e.g., Cloudflare Worker) if you handle Google PKCE token exchange server-side. **Never paste a Google Client Secret (`GOCSPX-...`) or `*.chromiumapp.org` redirect URL here.** |
 | `VITE_MICROSOFT_CLIENT_ID` | For Outlook Sync | *(empty)* | Microsoft Entra ID (Azure AD) SPA / Public Client Application ID with `Calendars.ReadWrite`, `User.Read`, and `offline_access` |
 | `VITE_MICROSOFT_TENANT_ID` | Optional | `common` | Entra tenant (`common` supports both personal Microsoft accounts and university org accounts) |
 
@@ -155,7 +155,7 @@ Get Form2Cal directly from your browser's official extension store:
 ### 2. Connect Your Calendar
 1. Click the **Form2Cal** icon in your browser toolbar and open **Settings** (gear icon).
 2. Under **Connected Calendar Accounts**, click **Connect** next to **Google Calendar** and/or **Microsoft Outlook** and complete sign-in.
-3. *(Optional)* Choose a specific **Target Calendar** (defaults to *Primary Calendar*), set a **Default Event Reminder**, or enable **Show work before submission** if you prefer reviewing details before saving.
+3. *(Optional)* Choose a specific **Target Calendar** from your grouped **My Calendars** and **Other Calendars** lists (defaults to *Primary Calendar*; read-only calendars are clearly marked), set a **Default Event Reminder**, or enable **Show work before submission** if you prefer reviewing details before saving.
 4. No calendar account connected? You can still use Form2Cal's **1-click `.ics` download** on any detected event form.
 
 ### 3. Sign Up & Sync Automatically

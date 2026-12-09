@@ -139,6 +139,30 @@ export default function App() {
             await persistPartial({ outlookCalendarId: fallback });
           }
         }
+      } else if (
+        response &&
+        !response.success &&
+        (response.errorCode === 'NOT_CONNECTED' || response.errorCode === 'TOKEN_EXPIRED')
+      ) {
+        const providerName = provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook';
+        if (provider === 'google') {
+          setGoogleCalendars([DEFAULT_CALENDAR_OPTION]);
+          await saveSettings({
+            googleAuthenticated: false,
+            googleAccountEmail: undefined,
+            googleConnected: false,
+          });
+        } else {
+          setOutlookCalendars([DEFAULT_CALENDAR_OPTION]);
+          await saveSettings({
+            outlookAuthenticated: false,
+            outlookAccountEmail: undefined,
+            outlookConnected: false,
+          });
+        }
+        const refreshed = await loadSettings();
+        setSettings(refreshed);
+        setAuthError(`Your ${providerName} session is not active on this browser. Click Connect to sign in again.`);
       }
     } catch {
       // Fall back quietly to cached or Primary Calendar option if offline

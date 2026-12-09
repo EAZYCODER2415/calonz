@@ -79,6 +79,15 @@ export function mergeFormSnapshots(
 ): FormSnapshot {
   if (!previous) return current;
 
+  // Never let a post-submit confirmation screen ("Thanks!", "Your response was submitted")
+  // overwrite the captured form title, description, or questions from before submission.
+  if (current.isConfirmationPage) {
+    return {
+      ...previous,
+      isConfirmationPage: true,
+    };
+  }
+
   const title = !isGenericPlatformTitle(current.title)
     ? current.title
     : !isGenericPlatformTitle(previous.title)

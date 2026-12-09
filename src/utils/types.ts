@@ -220,6 +220,7 @@ export interface AuthDisconnectResponse {
 export interface FetchCalendarsResponse {
   success: boolean;
   calendars?: CalendarListItem[];
+  errorCode?: SyncErrorCode;
   error?: string;
 }
 
