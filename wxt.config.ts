@@ -5,7 +5,7 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    key: 'odhjpgjankeegdojlgkbedlhlchpoffd',
+    key: 'gigklahphididdpnjemkiaeojmmmbfih',
     name: 'CalOnz — Instant Form-to-Calendar',
     short_name: 'CalOnz',
     description:
