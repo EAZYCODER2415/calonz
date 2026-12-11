@@ -51,78 +51,72 @@ export function isFormEditorPage(
   }
 
   if (platform === 'microsoft-forms') {
-    return path.includes('designpage');
+    return /designpage|\/design(\/|$)/i.test(path);
   }
 
   return false;
 }
 
+const ACTIVE_FORM_CONTROL_SELECTOR =
+  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, [role="radio"], [role="checkbox"], [role="listbox"], [role="combobox"], [role="slider"]';
+
+const FORM_ACTION_BUTTON_RE =
+  /^(submit(\s+(form|response|registration))?|next|back|previous|continue|start(\s+now)?|begin)$/i;
+
+const CONFIRMATION_TEXT_RE =
+  /your response has been recorded|your response was submitted|thanks!\s*(your response was submitted)?|thank you for (your )?(submitting|response|registering)|submit another response|you've already responded|already submitted this form|no longer accepting responses|this form is currently not accepting responses/i;
+
+function isVisibleOutsideOverlay(el: Element): boolean {
+  if (el.closest('#form2cal-toast-host')) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el instanceof HTMLElement) {
+    if (el.hidden) return false;
+    const style = window.getComputedStyle?.(el);
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Detect post-submission confirmation views ("Your response has been recorded") so we
- * do not run the gatekeeper against a thank-you screen.
+ * Detect post-submission confirmation views ("Your response has been recorded",
+ * "Your response was submitted") semantically across Google Forms and Microsoft Forms
+ * without relying on hardcoded CSS classes or test automation IDs.
  */
 export function isConfirmationPage(
   platform: FormPlatform,
   doc: Document = document,
   url: string = window.location.href,
 ): boolean {
-  if (platform === 'google-forms') {
-    const hasQuestions = doc.querySelectorAll('div[role="listitem"]').length > 0;
-    const hasInteractiveControls = Boolean(
-      doc.querySelector('input:not([type="hidden"]), textarea, [role="radio"], [role="checkbox"], [role="listbox"]'),
-    );
-    const hasFormNavButton = Array.from(doc.querySelectorAll('div[role="button"], button')).some(
-      (btn) => {
-        const text = (btn.textContent ?? '').replace(/\s+/g, ' ').trim();
-        const aria = (btn.getAttribute('aria-label') ?? '').trim();
-        return /^(submit|next|back|continue|start(\s+now)?)$/i.test(text) ||
-          /^(submit|next|back|continue|start(\s+now)?)$/i.test(aria);
-      },
-    );
+  const hasVisibleControls = Array.from(doc.querySelectorAll(ACTIVE_FORM_CONTROL_SELECTOR)).some(
+    isVisibleOutsideOverlay,
+  );
 
-    // Multi-page Google Forms render subsequent sections on /formResponse with Next/Submit buttons
-    if (hasQuestions || hasInteractiveControls || hasFormNavButton) {
-      return false;
-    }
+  const hasVisibleActionButton = Array.from(
+    doc.querySelectorAll('button, [role="button"], input[type="submit"]'),
+  ).some((btn) => {
+    if (!isVisibleOutsideOverlay(btn)) return false;
+    if (btn.matches('input[type="submit"], button[type="submit"]')) return true;
+    const text = (btn.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const aria = (btn.getAttribute('aria-label') ?? '').trim();
+    if (/submit\s+another/i.test(text) || /submit\s+another/i.test(aria)) return false;
+    return FORM_ACTION_BUTTON_RE.test(text) || FORM_ACTION_BUTTON_RE.test(aria);
+  });
 
-    const isFormResponsePath = /\/formResponse(\?|$|\/)/i.test(url);
-    const bodyText = doc.body?.innerText ?? '';
-    if (
-      /your response has been recorded|you've already responded|no longer accepting responses/i.test(
-        bodyText,
-      )
-    ) {
-      return true;
-    }
-    return isFormResponsePath && bodyText.trim().length > 0;
+  // Active form step, cover screen ("Start now"), or multi-page section on /formResponse
+  if (hasVisibleControls || hasVisibleActionButton) {
+    return false;
   }
 
-  if (platform === 'microsoft-forms') {
-    if (
-      doc.querySelector('[data-automation-id="thankYouMessage"]') ||
-      doc.querySelector('[data-automation-id="submitAnotherResponse"]')
-    ) {
-      return true;
-    }
+  const bodyText = doc.body?.innerText ?? '';
+  if (CONFIRMATION_TEXT_RE.test(bodyText)) {
+    return true;
+  }
 
-    const hasQuestions = doc.querySelectorAll('[data-automation-id="questionItem"]').length > 0;
-    const hasStartButton = Array.from(doc.querySelectorAll('button')).some((btn) =>
-      /^(start(\s+now)?|begin)$/i.test((btn.textContent ?? '').replace(/\s+/g, ' ').trim()),
-    );
-    if (hasStartButton) {
-      return false;
-    }
-
-    const bodyText = doc.body?.innerText ?? '';
-    if (
-      !hasQuestions &&
-      /your response was submitted|this form is currently not accepting responses|already submitted this form/i.test(
-        bodyText,
-      )
-    ) {
-      return true;
-    }
-    return false;
+  if (platform === 'google-forms') {
+    const isFormResponsePath = /\/formResponse(\?|$|\/)/i.test(url);
+    return isFormResponsePath && bodyText.trim().length > 0;
   }
 
   return false;
@@ -141,9 +135,9 @@ export function getCanonicalFormKey(
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
 
     if (platform === 'google-forms') {
-      const publicMatch = /\/forms\/d\/e\/([^/]+)/i.exec(cleanPath);
+      const publicMatch = /\/forms(?:\/u\/\d+)?\/d\/e\/([^/]+)/i.exec(cleanPath);
       if (publicMatch?.[1]) return `form2cal:draft:google-forms:e:${publicMatch[1]}`;
-      const directMatch = /\/forms\/d\/([^/]+)/i.exec(cleanPath);
+      const directMatch = /\/forms(?:\/u\/\d+)?\/d\/([^/]+)/i.exec(cleanPath);
       if (directMatch?.[1]) return `form2cal:draft:google-forms:d:${directMatch[1]}`;
 
       const stripped = cleanPath.replace(/\/(viewform|formResponse)$/i, '');
@@ -185,11 +179,11 @@ export function getCanonicalFormUrl(
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
 
     if (platform === 'google-forms') {
-      const publicMatch = /\/forms\/d\/e\/([^/]+)/i.exec(cleanPath);
+      const publicMatch = /\/forms(?:\/u\/\d+)?\/d\/e\/([^/]+)/i.exec(cleanPath);
       if (publicMatch?.[1]) {
         return `https://docs.google.com/forms/d/e/${publicMatch[1]}/viewform`;
       }
-      const directMatch = /\/forms\/d\/([^/]+)/i.exec(cleanPath);
+      const directMatch = /\/forms(?:\/u\/\d+)?\/d\/([^/]+)/i.exec(cleanPath);
       if (directMatch?.[1]) {
         return `https://docs.google.com/forms/d/${directMatch[1]}/viewform`;
       }

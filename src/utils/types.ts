@@ -187,6 +187,9 @@ export type Form2CalMessage =
       type: 'FORM2CAL_GET_TAB_STATUS';
     }
   | {
+      type: 'FORM2CAL_SCAN_TAB';
+    }
+  | {
       type: 'FORM2CAL_PREVIEW_DRAFT';
     };
 

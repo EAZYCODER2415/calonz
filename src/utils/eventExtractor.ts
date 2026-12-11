@@ -34,13 +34,13 @@ const MEETING_URL_RE =
   /https?:\/\/(?:[a-z0-9-]+\.)?(?:zoom\.us\/(?:j|my|w)\/[^\s<>()]+|meet\.google\.com\/[a-z0-9-]+[^\s<>()]*|teams\.microsoft\.com\/l\/meetup-join\/[^\s<>()]+|webex\.com\/[^\s<>()]+)/i;
 
 const LABELED_LOCATION_RE =
-  /(?:^|\n)\s*(?:venue|location|where|place|meeting\s*room)\s*[:\-–—]\s*([^\n]+)/i;
+  /(?:^|\n)\s*(?:[-•*▪▸►📌📍🗺️🏢🏫🏠]\s*)*(?:venue|location|where|place|meeting\s*room)\s*[:\-–—]\s*([^\n]+)/i;
 
 const CAMPUS_LOCATION_RE =
   /\b((?:LT\s*\d+[A-Z]?|Lecture\s+Theat(?:re|er)\s*\d+[A-Z]?|Seminar\s+Room\s*[A-Z0-9.\-]+|Room\s+[A-Z0-9][A-Z0-9.\-/]*|SR\s*\d+[A-Z]?|COM\d[\s-][A-Z0-9-]+|Auditorium(?:\s+[A-Z0-9]+)?|Zoom|Google\s+Meet|Microsoft\s+Teams|MS\s+Teams))\b/i;
 
 const LABELED_CONTACT_RE =
-  /(?:^|\n)\s*(?:contact|enquir(?:y|ies)|inquir(?:y|ies)|questions\??|organi[sz]er|hosted\s+by|reach\s+out(?:\s+to)?)\s*[:\-–—]\s*([^\n]+)/i;
+  /(?:^|\n)\s*(?:[-•*▪▸►📧✉️📞💬👤]\s*)*(?:contact|enquir(?:y|ies)|inquir(?:y|ies)|questions\??|organi[sz]er|hosted\s+by|reach\s+out(?:\s+to)?)\s*[:\-–—]\s*([^\n]+)/i;
 
 const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
 const TELEGRAM_URL_RE = /(?:https?:\/\/)?t\.me\/[a-zA-Z0-9_]{3,32}/i;
@@ -212,17 +212,43 @@ function resolveDateTimeRange(
 
   let chosenRange: ResolvedTimeRange = { start: null, end: null, hasDate: false, hasTime: false };
   let matchedSelectedOption: string | null = null;
+  let selectedDateOnly: { range: ResolvedTimeRange; text: string } | null = null;
+  let selectedTimeOnly: { range: ResolvedTimeRange; text: string } | null = null;
 
   for (const optionText of selectedSlotTexts) {
     const slotMatches = findConfidentChronoMatches(optionText, referenceDate);
     const resolved = resolveFromChronoMatches(slotMatches);
-    if (resolved.start) {
+    if (!resolved.start) continue;
+
+    if (resolved.hasDate && resolved.hasTime) {
       chosenRange = resolved;
       matchedSelectedOption = optionText;
-      // Prefer an option that specifies both date and time over a time-only or date-only option
-      if (resolved.hasDate && resolved.hasTime) {
-        break;
+      break;
+    }
+    if (resolved.hasDate && !selectedDateOnly) {
+      selectedDateOnly = { range: resolved, text: optionText };
+    } else if (resolved.hasTime && !selectedTimeOnly) {
+      selectedTimeOnly = { range: resolved, text: optionText };
+    }
+  }
+
+  if (!chosenRange.start) {
+    if (selectedDateOnly && selectedTimeOnly && selectedDateOnly.range.start && selectedTimeOnly.range.start) {
+      const mergedStart = combineDateAndTime(selectedDateOnly.range.start, selectedTimeOnly.range.start);
+      let mergedEnd = selectedTimeOnly.range.end
+        ? combineDateAndTime(selectedDateOnly.range.start, selectedTimeOnly.range.end)
+        : null;
+      if (mergedEnd && mergedEnd.getTime() <= mergedStart.getTime()) {
+        mergedEnd = new Date(mergedEnd.getTime() + 24 * 60 * 60 * 1000);
       }
+      chosenRange = { start: mergedStart, end: mergedEnd, hasDate: true, hasTime: true };
+      matchedSelectedOption = `${selectedDateOnly.text} · ${selectedTimeOnly.text}`;
+    } else if (selectedDateOnly) {
+      chosenRange = selectedDateOnly.range;
+      matchedSelectedOption = selectedDateOnly.text;
+    } else if (selectedTimeOnly) {
+      chosenRange = selectedTimeOnly.range;
+      matchedSelectedOption = selectedTimeOnly.text;
     }
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BrandLogo,
   GoogleCalendarIcon,
@@ -13,7 +13,12 @@ import {
   loadSettings,
   saveSettings,
 } from '@/utils/settingsStore';
-import type { SyncedCalendarEvent, UserSettings } from '@/utils/types';
+import type {
+  PreviewDraftResponse,
+  SyncedCalendarEvent,
+  TabStatusResponse,
+  UserSettings,
+} from '@/utils/types';
 
 function formatEventSchedule(event: SyncedCalendarEvent): string {
   if (!event.startISO) return 'Date TBD';
@@ -49,10 +54,37 @@ function formatEventSchedule(event: SyncedCalendarEvent): string {
 export default function App() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [events, setEvents] = useState<SyncedCalendarEvent[]>([]);
+  const [tabStatus, setTabStatus] = useState<TabStatusResponse | null>(null);
+  const [scanningTab, setScanningTab] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+
+  const queryActiveTab = useCallback(async (action: 'FORM2CAL_GET_TAB_STATUS' | 'FORM2CAL_SCAN_TAB') => {
+    try {
+      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+      const activeTab = tabs[0];
+      if (!activeTab?.id) {
+        setTabStatus(null);
+        return null;
+      }
+      const response = (await browser.tabs.sendMessage(activeTab.id, {
+        type: action,
+      })) as TabStatusResponse | undefined;
+      if (response && typeof response === 'object') {
+        setTabStatus(response);
+        return response;
+      }
+      setTabStatus(null);
+      return null;
+    } catch {
+      setTabStatus(null);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     void loadSettings().then(setSettings);
     void loadRecentSyncedEvents().then(setEvents);
+    void queryActiveTab('FORM2CAL_GET_TAB_STATUS');
 
     const handleStorageChange = (
       changes: Record<string, { newValue?: unknown }>,
@@ -74,7 +106,44 @@ export default function App() {
     return () => {
       browser.storage.onChanged.removeListener(handleStorageChange);
     };
-  }, []);
+  }, [queryActiveTab]);
+
+  const handleScanCurrentTab = async () => {
+    setScanningTab(true);
+    setScanMessage(null);
+    try {
+      const res = await queryActiveTab('FORM2CAL_SCAN_TAB');
+      if (!res || !res.onSupportedForm) {
+        setScanMessage('Open a Google Form or Microsoft Form to scan.');
+      } else if (res.isTracking) {
+        setScanMessage('Event form detected — live banner active on page.');
+      } else if (res.hasDraft) {
+        setScanMessage('No event signals detected automatically. Use Preview to extract manually.');
+      } else {
+        setScanMessage('No form questions detected on this tab yet.');
+      }
+    } finally {
+      setScanningTab(false);
+    }
+  };
+
+  const handlePreviewCurrentTab = async () => {
+    try {
+      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+      const activeTab = tabs[0];
+      if (!activeTab?.id) return;
+      const response = (await browser.tabs.sendMessage(activeTab.id, {
+        type: 'FORM2CAL_PREVIEW_DRAFT',
+      })) as PreviewDraftResponse | undefined;
+      if (response?.success) {
+        window.close();
+      } else {
+        setScanMessage(response?.message || 'Could not open preview on this tab.');
+      }
+    } catch {
+      setScanMessage('Reload the form tab and try again.');
+    }
+  };
 
   const handleToggleEnabled = async (checked: boolean) => {
     setSettings((prev) => ({ ...prev, enabled: checked }));
@@ -146,6 +215,48 @@ export default function App() {
             onDismiss={() => void handleDismissOnboarding()}
           />
         )}
+
+        <section className="tab-scan-card" aria-label="Current Tab">
+          <div className="tab-scan-row">
+            <div className="tab-scan-copy">
+              <span className="tab-scan-title">
+                {tabStatus?.onSupportedForm
+                  ? tabStatus.isTracking
+                    ? 'Tracking event form'
+                    : 'Form detected (not tracking)'
+                  : 'Current tab'}
+              </span>
+              <span className="tab-scan-sub">
+                {scanMessage ??
+                  (tabStatus?.onSupportedForm
+                    ? tabStatus.eventTitle ||
+                      (tabStatus.platform === 'google-forms'
+                        ? 'Google Forms'
+                        : 'Microsoft Forms')
+                    : 'Navigate to Google Forms or Microsoft Forms')}
+              </span>
+            </div>
+            <div className="tab-scan-actions">
+              {tabStatus?.onSupportedForm && tabStatus.hasDraft && (
+                <button
+                  type="button"
+                  className="scan-btn scan-btn--primary"
+                  onClick={() => void handlePreviewCurrentTab()}
+                >
+                  Preview
+                </button>
+              )}
+              <button
+                type="button"
+                className="scan-btn"
+                disabled={scanningTab}
+                onClick={() => void handleScanCurrentTab()}
+              >
+                {scanningTab ? 'Scanning…' : 'Scan Tab'}
+              </button>
+            </div>
+          </div>
+        </section>
 
         <div className="section-heading">
           <span>Recent Synced Events</span>

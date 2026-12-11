@@ -75,14 +75,19 @@ function toLocalDateInput(iso: string | null, subtractOneDay = false): string {
   return formatDateInputLocal(parsed);
 }
 
-function toLocalDateTimeInput(iso: string | null, fallbackOffsetHours = 0): string {
-  if (!iso) {
+function toLocalDateTimeInput(
+  iso: string | null,
+  fallbackOffsetHours = 0,
+  fallbackBaseIso: string | null = null,
+): string {
+  const sourceIso = iso ?? fallbackBaseIso;
+  if (!sourceIso) {
     const d = new Date();
     d.setMinutes(0, 0, 0);
     d.setHours(d.getHours() + 1 + fallbackOffsetHours);
     return formatDateTimeInputLocal(d);
   }
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sourceIso.trim());
   if (dateOnly) {
     const d = new Date(
       Number(dateOnly[1]),
@@ -93,11 +98,14 @@ function toLocalDateTimeInput(iso: string | null, fallbackOffsetHours = 0): stri
     );
     return formatDateTimeInputLocal(d);
   }
-  const parsed = new Date(iso);
+  const parsed = new Date(sourceIso);
   if (Number.isNaN(parsed.getTime())) {
     const d = new Date();
     d.setHours(d.getHours() + fallbackOffsetHours);
     return formatDateTimeInputLocal(d);
+  }
+  if (!iso && fallbackOffsetHours !== 0) {
+    parsed.setHours(parsed.getHours() + fallbackOffsetHours);
   }
   return formatDateTimeInputLocal(parsed);
 }
@@ -154,7 +162,7 @@ export function ConfirmationToast({
   const [endValue, setEndValue] = useState(() =>
     event.isAllDay
       ? toLocalDateInput(event.endISO ?? event.startISO, Boolean(event.endISO))
-      : toLocalDateTimeInput(event.endISO, 1),
+      : toLocalDateTimeInput(event.endISO, 1, event.startISO),
   );
   const [location, setLocation] = useState(event.location ?? '');
   const [targetCalendar, setTargetCalendar] = useState<CalendarTarget>(defaultTarget);
@@ -183,9 +191,17 @@ export function ConfirmationToast({
     } else {
       const parsedStart = startValue ? new Date(startValue) : null;
       const parsedEnd = endValue ? new Date(endValue) : null;
-      startISO =
-        parsedStart && !Number.isNaN(parsedStart.getTime()) ? parsedStart.toISOString() : null;
-      endISO = parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? parsedEnd.toISOString() : null;
+      const validStart = parsedStart && !Number.isNaN(parsedStart.getTime()) ? parsedStart : null;
+      const validEnd =
+        parsedEnd && !Number.isNaN(parsedEnd.getTime())
+          ? validStart && parsedEnd.getTime() <= validStart.getTime()
+            ? new Date(validStart.getTime() + 60 * 60 * 1000)
+            : parsedEnd
+          : validStart
+            ? new Date(validStart.getTime() + 60 * 60 * 1000)
+            : null;
+      startISO = validStart ? validStart.toISOString() : null;
+      endISO = validEnd ? validEnd.toISOString() : null;
     }
 
     return {
@@ -284,10 +300,14 @@ export function ConfirmationToast({
     setBusy(true);
     setErrorMsg(null);
     try {
-      await (browser.runtime.sendMessage({
+      const response = (await browser.runtime.sendMessage({
         type: 'REMOVE_EVENT',
         payload: { submissionId: event.submissionId },
-      }) as Promise<UndoSyncResponse>);
+      })) as UndoSyncResponse | undefined;
+      if (!response?.success) {
+        setErrorMsg(response?.error || 'Could not remove event from calendar.');
+        return;
+      }
       console.log('[CalOnz] Event removed from calendar (Undo):', {
         submissionId: event.submissionId,
         title: title.trim() || event.title,

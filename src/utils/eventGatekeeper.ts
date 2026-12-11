@@ -19,7 +19,7 @@ const ATTENDEE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   },
   {
     name: 'full-name',
-    regex: /\b(full\s*name|your\s*name|attendee\s*name|participant\s*name|first\s*name|last\s*name)\b|^name$/i,
+    regex: /\b(full\s*name|your\s*name|preferred\s*name|attendee\s*name|participant\s*name|first\s*name|last\s*name)\b|^name\b/i,
   },
   {
     name: 'student-id',
@@ -27,7 +27,7 @@ const ATTENDEE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   },
   {
     name: 'handle',
-    regex: /\b(telegram|tele\s*handle|discord|whatsapp)\b/i,
+    regex: /\b(telegram|tele\s*handle|discord|whatsapp|contact\s*(?:no\.?|number)|phone\s*(?:no\.?|number)|mobile\s*(?:no\.?|number))\b/i,
   },
 ];
 
@@ -42,9 +42,9 @@ const EVENT_SEMANTIC_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'bootcamp', regex: /\bbootcamps?\b/i },
   { label: 'orientation', regex: /\borientation\b/i },
   { label: 'recruitment', regex: /\brecruitment\b/i },
-  { label: 'talk', regex: /\b(?:tech\s*talk|fireside\s*chat|panel\s*talk|guest\s*talk|info\s*session)\b/i },
-  { label: 'meetup', regex: /\b(?:meetup|networking|showcase|demo\s*day|symposium|conference)\b/i },
-  { label: 'registration', regex: /\b(?:event\s*registration|register\s+for|sign[\s-]*up\s+for|attendance)\b/i },
+  { label: 'talk', regex: /\b(?:tech\s*talk|fireside\s*chat|panel\s*(?:talk|discussion)|guest\s*talk|info\s*session|career\s*fair|open\s*house|town\s*hall)\b/i },
+  { label: 'meetup', regex: /\b(?:meetup|networking|mixer|showcase|demo\s*day|symposium|conference|competition|expo|forum|gala|social\s*night)\b/i },
+  { label: 'registration', regex: /\b(?:event\s*registration|registration|register\s+(?:for|now|here)|sign[\s-]*up|attendance)\b/i },
   { label: 'venue', regex: /\b(?:venue|location)\b/i },
   { label: 'room', regex: /\b(?:room\s+[a-z0-9]|seminar\s*room|meeting\s*room)\b/i },
   { label: 'LT', regex: /\b(?:LT\s*\d+|lecture\s*theat(?:re|er)|auditorium)\b/i },
@@ -159,6 +159,7 @@ function hasUserFutureDateOverride(snapshot: FormSnapshot, referenceDate: Date):
 interface DateRecencyAssessment {
   hasAnyCalendarDate: boolean;
   hasFutureOrRecentDate: boolean;
+  hasRecurringOrTimeSchedule: boolean;
   allDatesArePast: boolean;
   pastDateSnippets: string[];
 }
@@ -179,11 +180,16 @@ function assessStaticDateRecency(
   const dateMatches = rawMatches.filter(
     (m) => m.start.isCertain('month') && m.start.isCertain('day'),
   );
+  // Explicit clock times or weekday+time phrases (e.g. "Every Friday 6:00 PM") are active schedules
+  const hasRecurringOrTimeSchedule = rawMatches.some(
+    (m) => !(m.start.isCertain('month') && m.start.isCertain('day')) && m.start.isCertain('hour'),
+  );
 
   if (dateMatches.length === 0) {
     return {
       hasAnyCalendarDate: false,
       hasFutureOrRecentDate: false,
+      hasRecurringOrTimeSchedule,
       allDatesArePast: false,
       pastDateSnippets: [],
     };
@@ -218,7 +224,9 @@ function assessStaticDateRecency(
   return {
     hasAnyCalendarDate: true,
     hasFutureOrRecentDate,
-    allDatesArePast: pastDateSnippets.length > 0 && !hasFutureOrRecentDate,
+    hasRecurringOrTimeSchedule,
+    allDatesArePast:
+      pastDateSnippets.length > 0 && !hasFutureOrRecentDate && !hasRecurringOrTimeSchedule,
     pastDateSnippets: Array.from(new Set(pastDateSnippets)).slice(0, 3),
   };
 }
@@ -345,7 +353,10 @@ function evaluateNegativePenalties(
   }
 
   const hasFutureEventDate =
-    userFutureOverride || dateRecency.hasFutureOrRecentDate || hasEventDateWidget;
+    userFutureOverride ||
+    dateRecency.hasFutureOrRecentDate ||
+    dateRecency.hasRecurringOrTimeSchedule ||
+    hasEventDateWidget;
 
   if (feedbackMatches.length > 0) {
     evidence.push(...feedbackMatches.map((m) => `survey:${m}`));

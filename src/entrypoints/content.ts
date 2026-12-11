@@ -60,6 +60,13 @@ function ensureOverlayRoot(): Root {
 
   const host = document.createElement('div');
   host.id = OVERLAY_HOST_ID;
+  host.style.setProperty('position', 'fixed', 'important');
+  host.style.setProperty('top', '20px', 'important');
+  host.style.setProperty('right', '20px', 'important');
+  host.style.setProperty('z-index', '2147483647', 'important');
+  host.style.setProperty('display', 'block', 'important');
+  host.style.setProperty('visibility', 'visible', 'important');
+  host.style.setProperty('opacity', '1', 'important');
   const shadow = host.attachShadow({ mode: 'open' });
 
   const styleEl = document.createElement('style');
@@ -69,7 +76,7 @@ function ensureOverlayRoot(): Root {
   const container = document.createElement('div');
   shadow.appendChild(container);
 
-  (document.documentElement || document.body).appendChild(host);
+  (document.body || document.documentElement).appendChild(host);
 
   const root = createRoot(container);
   activeOverlayHost = host;
@@ -165,97 +172,68 @@ function mountConfirmationToast(
   );
 }
 
-function isSubmitTriggerElement(target: EventTarget | null, platform: FormPlatform): boolean {
+const SUBMIT_BUTTON_LABEL_RE =
+  /^(submit(\s+(form|response|registration))?|send(\s+response)?|register(\s+now)?|confirm(\s+registration)?)$/i;
+
+const STEP_TRANSITION_LABEL_RE =
+  /^(start(\s+now)?|begin|next(\s+(page|section))?|continue|back|previous(\s+(page|section))?)$/i;
+
+function isVisibleButton(el: Element): boolean {
+  if (el.closest(`#${OVERLAY_HOST_ID}`)) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el instanceof HTMLElement) {
+    if (el.hidden) return false;
+    const style = window.getComputedStyle?.(el);
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+  }
+  return true;
+}
+
+function isSubmitButtonElement(el: Element): boolean {
+  if (!isVisibleButton(el)) return false;
+
+  const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const aria = (el.getAttribute('aria-label') ?? '').trim();
+  if (/submit\s+another/i.test(text) || /submit\s+another/i.test(aria)) {
+    return false;
+  }
+
+  if (el.matches('button[type="submit"], input[type="submit"]')) {
+    return !STEP_TRANSITION_LABEL_RE.test(text) && !STEP_TRANSITION_LABEL_RE.test(aria);
+  }
+
+  return SUBMIT_BUTTON_LABEL_RE.test(text) || SUBMIT_BUTTON_LABEL_RE.test(aria);
+}
+
+function isSubmitTriggerElement(target: EventTarget | null, _platform: FormPlatform): boolean {
   if (!(target instanceof Element)) return false;
+  if (target.closest(`#${OVERLAY_HOST_ID}`)) return false;
 
-  if (platform === 'google-forms') {
-    const roleBtn = target.closest('div[role="button"]');
-    if (roleBtn) {
-      const label = (roleBtn.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const aria = (roleBtn.getAttribute('aria-label') ?? '').trim();
-      if (/^submit$/i.test(label) || /^submit$/i.test(aria)) {
-        return true;
-      }
-    }
-  }
-
-  if (platform === 'microsoft-forms') {
-    const autoSubmit = target.closest('[data-automation-id*="submit" i]');
-    if (autoSubmit) {
-      const autoId = (autoSubmit.getAttribute('data-automation-id') ?? '').toLowerCase();
-      if (!autoId.includes('another')) {
-        return true;
-      }
-    }
-    const btn = target.closest('button, div[role="button"]');
-    if (btn) {
-      const label = (btn.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const aria = (btn.getAttribute('aria-label') ?? '').trim();
-      if (
-        /^submit(\s+(form|response|registration))?$/i.test(label) ||
-        /^submit(\s+(form|response|registration))?$/i.test(aria)
-      ) {
-        return true;
-      }
-    }
-  }
-
-  const submitInput = target.closest('button[type="submit"], input[type="submit"]');
-  return Boolean(submitInput);
+  const clickable = target.closest('button, [role="button"], input[type="submit"]');
+  return clickable ? isSubmitButtonElement(clickable) : false;
 }
 
 /**
  * Verify whether a Submit button is actually rendered on the current page/section.
- * Prevents multi-page Google Forms "Next" section submits (which fire a native <form> submit)
+ * Prevents multi-page "Next" section submits (which fire a native <form> submit)
  * from being misclassified as final form submission.
  */
-function hasVisibleSubmitButton(platform: FormPlatform): boolean {
-  if (platform === 'google-forms') {
-    const buttons = document.querySelectorAll('div[role="button"], button, input[type="submit"]');
-    return Array.from(buttons).some((el) => {
-      if (el instanceof HTMLElement && el.offsetParent === null) return false;
-      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const aria = (el.getAttribute('aria-label') ?? '').trim();
-      return /^submit$/i.test(text) || /^submit$/i.test(aria) || el.matches('input[type="submit"]');
-    });
-  }
-
-  if (platform === 'microsoft-forms') {
-    if (document.querySelector('[data-automation-id="submitButton"]')) {
-      return true;
-    }
-    const buttons = document.querySelectorAll('button, div[role="button"], input[type="submit"]');
-    return Array.from(buttons).some((el) => {
-      if (el instanceof HTMLElement && el.offsetParent === null) return false;
-      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const aria = (el.getAttribute('aria-label') ?? '').trim();
-      return (
-        /^submit(\s+(form|response|registration))?$/i.test(text) ||
-        /^submit(\s+(form|response|registration))?$/i.test(aria) ||
-        el.matches('input[type="submit"]')
-      );
-    });
-  }
-
-  return false;
+function hasVisibleSubmitButton(_platform: FormPlatform): boolean {
+  const buttons = document.querySelectorAll('button, [role="button"], input[type="submit"]');
+  return Array.from(buttons).some(isSubmitButtonElement);
 }
 
 function isStepTransitionElement(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  const clickable = target.closest('button, div[role="button"]');
-  if (!clickable) return false;
+  if (target.closest(`#${OVERLAY_HOST_ID}`)) return false;
+
+  const clickable = target.closest('button, [role="button"]');
+  if (!clickable || !isVisibleButton(clickable)) return false;
 
   const text = (clickable.textContent ?? '').replace(/\s+/g, ' ').trim();
   const aria = (clickable.getAttribute('aria-label') ?? '').trim();
-  const autoId = (clickable.getAttribute('data-automation-id') ?? '').toLowerCase();
 
-  return (
-    autoId.includes('start') ||
-    autoId.includes('next') ||
-    autoId.includes('back') ||
-    /^(start(\s+now)?|begin|next|continue|back|previous)$/i.test(text) ||
-    /^(start(\s+now)?|begin|next|continue|back|previous)$/i.test(aria)
-  );
+  return STEP_TRANSITION_LABEL_RE.test(text) || STEP_TRANSITION_LABEL_RE.test(aria);
 }
 
 function isSelectionControlTarget(target: EventTarget | null): boolean {
@@ -271,10 +249,10 @@ function getStructuralFingerprint(snapshot: FormSnapshot): string {
   const questionSummary = snapshot.questions
     .map(
       (q) =>
-        `${q.label}|${q.hasDateInput ? 'd' : ''}${q.hasTimeInput ? 't' : ''}${q.hasScaleWidget ? 's' : ''}|${q.allOptions.length}`,
+        `${q.label}|${q.description.length}|${q.hasDateInput ? 'd' : ''}${q.hasTimeInput ? 't' : ''}${q.hasScaleWidget ? 's' : ''}|${q.allOptions.join(',')}`,
     )
     .join(';');
-  return `${snapshot.isConfirmationPage ? '1' : '0'}::${snapshot.title}::${snapshot.description.length}::${questionSummary}`;
+  return `${snapshot.isConfirmationPage ? '1' : '0'}::${snapshot.title}::${snapshot.description}::${questionSummary}`;
 }
 
 export default defineContentScript({
@@ -308,6 +286,8 @@ export default defineContentScript({
     let inFlightSavePromise: Promise<void> | null = null;
     let evalTimer: number | undefined;
     let inputSyncTimer: number | undefined;
+    let evaluatingDom = false;
+    let queuedEvalForce: boolean | null = null;
 
     const showInPageLiveBanner = (gatekeeperOverride?: GatekeeperResult | null) => {
       if (bannerClosedByUser || activeOverlayKind === 'toast') return;
@@ -377,7 +357,12 @@ export default defineContentScript({
       }
 
       const settings = await loadSettings();
-      if (!settings.enabled) {
+      const bodyText = document.body?.innerText ?? '';
+      const isClosedOrAlreadyResponded =
+        /no longer accepting responses|this form is currently not accepting responses|you've already responded|already submitted this form/i.test(
+          bodyText,
+        );
+      if (!settings.enabled || isClosedOrAlreadyResponded) {
         if (activeOverlayKind === 'banner') unmountOverlay();
         await clearDraft(formKey);
         hasCrossPageDraft = false;
@@ -544,9 +529,6 @@ export default defineContentScript({
       );
       inFlightPendingEvent = extractedEvent;
 
-      void clearDraft(formKey);
-      hasCrossPageDraft = false;
-
       console.log(
         `[CalOnz] Submission captured (${triggerSource}) — ExtractedEvent:`,
         extractedEvent,
@@ -613,7 +595,7 @@ export default defineContentScript({
       );
     };
 
-    const evaluateCurrentDom = async (force = false) => {
+    const runEvaluateCurrentDom = async (force = false) => {
       const settings = await loadSettings();
       if (!settings.enabled) {
         if (activeOverlayKind === 'banner') unmountOverlay();
@@ -645,8 +627,10 @@ export default defineContentScript({
       const isNewSection = Boolean(sectionKey && sectionKey !== lastSectionKey);
 
       if (!force && fingerprint === lastFingerprint) {
-        // Ensure banner stays mounted if DOM settled and we're actively tracking
-        if (activeGatekeeper?.isEventForm && activeOverlayKind === 'none' && !bannerClosedByUser) {
+        // Ensure banner stays mounted if DOM settled or host was detached while we're actively tracking
+        const bannerDetached =
+          activeOverlayKind === 'none' || !activeOverlayHost || !activeOverlayHost.isConnected;
+        if (activeGatekeeper?.isEventForm && bannerDetached && !bannerClosedByUser) {
           showInPageLiveBanner(activeGatekeeper);
         }
         return;
@@ -697,6 +681,24 @@ export default defineContentScript({
       }
     };
 
+    const evaluateCurrentDom = async (force = false) => {
+      if (evaluatingDom) {
+        queuedEvalForce = queuedEvalForce === true || force;
+        return;
+      }
+      evaluatingDom = true;
+      try {
+        await runEvaluateCurrentDom(force);
+      } finally {
+        evaluatingDom = false;
+        if (queuedEvalForce !== null) {
+          const nextForce = queuedEvalForce;
+          queuedEvalForce = null;
+          void evaluateCurrentDom(nextForce);
+        }
+      }
+    };
+
     const scheduleEvaluation = (force = false) => {
       if (evalTimer !== undefined) window.clearTimeout(evalTimer);
       evalTimer = window.setTimeout(() => void evaluateCurrentDom(force), MUTATION_DEBOUNCE_MS);
@@ -723,43 +725,73 @@ export default defineContentScript({
         return undefined;
       }
 
-      if (msg.type === 'FORM2CAL_GET_TAB_STATUS') {
+      if (msg.type === 'FORM2CAL_GET_TAB_STATUS' || msg.type === 'FORM2CAL_SCAN_TAB') {
         void (async () => {
-          const liveSnapshot = readFormSnapshot(platform);
-          const merged = mergeFormSnapshots(accumulatedSnapshot, liveSnapshot);
-          const gk = evaluateEventForm(merged);
+          try {
+            if (msg.type === 'FORM2CAL_SCAN_TAB') {
+              bannerClosedByUser = false;
+              await evaluateCurrentDom(true);
+            }
 
-          const hasPartialContinuitySignals =
-            hasCrossPageDraft &&
-            !liveSnapshot.isConfirmationPage &&
-            !gk.signals.negativePenalties.matched &&
-            (gk.signals.temporal.matched || gk.signals.eventSemantics.matched);
+            const liveSnapshot = readFormSnapshot(platform);
+            const merged = mergeFormSnapshots(accumulatedSnapshot, liveSnapshot);
+            const gk = evaluateEventForm(merged);
 
-          const isTracking =
-            !liveSnapshot.isConfirmationPage &&
-            (Boolean(activeGatekeeper?.isEventForm) || gk.isEventForm || hasPartialContinuitySignals);
+            const hasPartialContinuitySignals =
+              hasCrossPageDraft &&
+              !liveSnapshot.isConfirmationPage &&
+              !gk.signals.negativePenalties.matched &&
+              (gk.signals.temporal.matched || gk.signals.eventSemantics.matched);
 
-          const hasDraft = isTracking && Boolean(merged.title || merged.questions.length > 0);
+            const isTracking =
+              !liveSnapshot.isConfirmationPage &&
+              (Boolean(activeGatekeeper?.isEventForm) || gk.isEventForm || hasPartialContinuitySignals);
 
-          sendResponse({
-            onSupportedForm: !liveSnapshot.isConfirmationPage,
-            platform,
-            isTracking,
-            hasDraft,
-            eventTitle: merged.title || undefined,
-            confidenceScore: gk.confidenceScore,
-          } satisfies TabStatusResponse);
+            const hasDraft = Boolean(merged.title || merged.questions.length > 0) && !liveSnapshot.isConfirmationPage;
+
+            if (msg.type === 'FORM2CAL_SCAN_TAB' && !liveSnapshot.isConfirmationPage) {
+              accumulatedSnapshot = merged;
+              if (isTracking) {
+                activeGatekeeper = gk;
+                attachSubmitHooks();
+                showInPageLiveBanner(gk);
+              }
+            }
+
+            sendResponse({
+              onSupportedForm: !liveSnapshot.isConfirmationPage,
+              platform,
+              isTracking,
+              hasDraft,
+              eventTitle: merged.title || undefined,
+              confidenceScore: gk.confidenceScore,
+            } satisfies TabStatusResponse);
+          } catch {
+            sendResponse({
+              onSupportedForm: true,
+              platform,
+              isTracking: false,
+              hasDraft: false,
+            } satisfies TabStatusResponse);
+          }
         })();
         return true;
       }
 
       if (msg.type === 'FORM2CAL_PREVIEW_DRAFT') {
-        void openDraftPreview().then(() => {
-          sendResponse({
-            success: true,
-            message: 'Opened parsed details preview.',
-          } satisfies PreviewDraftResponse);
-        });
+        void openDraftPreview()
+          .then(() => {
+            sendResponse({
+              success: true,
+              message: 'Opened parsed details preview.',
+            } satisfies PreviewDraftResponse);
+          })
+          .catch((err) => {
+            sendResponse({
+              success: false,
+              message: err instanceof Error ? err.message : 'Could not open preview.',
+            } satisfies PreviewDraftResponse);
+          });
         return true;
       }
 
@@ -828,15 +860,29 @@ export default defineContentScript({
       true,
     );
 
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((mutations) => {
+      const onlyOwnOverlay = mutations.every((m) => {
+        if (m.target instanceof Element && m.target.id === OVERLAY_HOST_ID) return true;
+        const touchedNodes = [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)];
+        return (
+          touchedNodes.length > 0 &&
+          touchedNodes.every((n) => n instanceof Element && n.id === OVERLAY_HOST_ID)
+        );
+      });
+      if (onlyOwnOverlay) return;
       scheduleEvaluation(false);
     });
 
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
+    const observeTarget = document.body ?? document.documentElement;
+    if (observeTarget) {
+      observer.observe(observeTarget, { childList: true, subtree: true });
     }
 
-    // Re-evaluate cleanly on bfcache Back/Forward restores or SPA history changes
+    // Re-evaluate cleanly on full load, bfcache Back/Forward restores, or SPA history changes
+    window.addEventListener('load', () => {
+      scheduleEvaluation(true);
+    });
+
     window.addEventListener('pageshow', () => {
       bannerClosedByUser = false;
       scheduleEvaluation(true);
@@ -860,8 +906,18 @@ export default defineContentScript({
       if (inputSyncTimer !== undefined) window.clearTimeout(inputSyncTimer);
     });
 
-    // Run immediately on initial load/reload AND schedule a settled follow-up check
+    // Run immediately on initial load/reload AND schedule settled follow-up retries
+    // so late-hydrating Google Forms / Microsoft Forms DOM always triggers the live banner
     void evaluateCurrentDom(true);
-    scheduleEvaluation(false);
+    window.setTimeout(() => {
+      if (activeOverlayKind === 'none' && !bannerClosedByUser) {
+        void evaluateCurrentDom(true);
+      }
+    }, 600);
+    window.setTimeout(() => {
+      if (activeOverlayKind === 'none' && !bannerClosedByUser) {
+        void evaluateCurrentDom(true);
+      }
+    }, 1500);
   },
 });

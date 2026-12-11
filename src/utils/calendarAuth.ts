@@ -1192,13 +1192,15 @@ function addDaysYYYYMMDD(yyyyMmDd: string, days: number): string {
 function normalizeEventBounds(event: ExtractedEvent) {
   if (event.isAllDay || !event.startISO) {
     const startDate =
-      event.startISO && /^\d{4}-\d{2}-\d{2}/.test(event.startISO)
-        ? event.startISO.slice(0, 10)
+      event.startISO && /^\d{4}-\d{2}-\d{2}$/.test(event.startISO.trim())
+        ? event.startISO.trim()
         : formatLocalDateYYYYMMDD(event.startISO ? new Date(event.startISO) : new Date());
     const rawEnd =
-      event.endISO && /^\d{4}-\d{2}-\d{2}/.test(event.endISO)
-        ? event.endISO.slice(0, 10)
-        : addDaysYYYYMMDD(startDate, 1);
+      event.endISO && /^\d{4}-\d{2}-\d{2}$/.test(event.endISO.trim())
+        ? event.endISO.trim()
+        : event.endISO
+          ? formatLocalDateYYYYMMDD(new Date(event.endISO))
+          : addDaysYYYYMMDD(startDate, 1);
     const endDate = rawEnd > startDate ? rawEnd : addDaysYYYYMMDD(startDate, 1);
     return { isAllDay: true as const, startDate, endDate };
   }
