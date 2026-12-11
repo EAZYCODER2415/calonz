@@ -245,6 +245,19 @@ function isSelectionControlTarget(target: EventTarget | null): boolean {
   );
 }
 
+function describeSkipReason(result: GatekeeperResult): string {
+  if (result.signals.negativePenalties.matched) {
+    return 'Skipped as a feedback, survey, or past-event form';
+  }
+  if (!result.signals.temporal.matched) {
+    return 'No event date or time detected on this page yet';
+  }
+  if (!result.signals.attendeeIdentity.matched && !result.signals.eventSemantics.matched) {
+    return 'No event or registration fields detected on this page yet';
+  }
+  return 'Not enough event details detected yet';
+}
+
 function getStructuralFingerprint(snapshot: FormSnapshot): string {
   const questionSummary = snapshot.questions
     .map(
@@ -678,6 +691,14 @@ export default defineContentScript({
       } else if (hasPartialContinuitySignals) {
         attachSubmitHooks();
         showInPageLiveBanner(result);
+      } else {
+        console.log('[CalOnz] Form scanned (not tracking):', {
+          platform,
+          title: accumulatedSnapshot.title,
+          confidenceScore: result.confidenceScore,
+          reason: describeSkipReason(result),
+          signals: result.signals,
+        });
       }
     };
 
@@ -747,7 +768,7 @@ export default defineContentScript({
               !liveSnapshot.isConfirmationPage &&
               (Boolean(activeGatekeeper?.isEventForm) || gk.isEventForm || hasPartialContinuitySignals);
 
-            const hasDraft = Boolean(merged.title || merged.questions.length > 0) && !liveSnapshot.isConfirmationPage;
+            const hasDraft = isTracking && Boolean(merged.title || merged.questions.length > 0);
 
             if (msg.type === 'FORM2CAL_SCAN_TAB' && !liveSnapshot.isConfirmationPage) {
               accumulatedSnapshot = merged;
@@ -765,6 +786,7 @@ export default defineContentScript({
               hasDraft,
               eventTitle: merged.title || undefined,
               confidenceScore: gk.confidenceScore,
+              skipReason: isTracking ? undefined : describeSkipReason(gk),
             } satisfies TabStatusResponse);
           } catch {
             sendResponse({

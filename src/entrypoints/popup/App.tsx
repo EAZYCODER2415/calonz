@@ -116,11 +116,9 @@ export default function App() {
       if (!res || !res.onSupportedForm) {
         setScanMessage('Open a Google Form or Microsoft Form to scan.');
       } else if (res.isTracking) {
-        setScanMessage('Event form detected — live banner active on page.');
-      } else if (res.hasDraft) {
-        setScanMessage('No event signals detected automatically. Use Preview to extract manually.');
+        setScanMessage('Event registration form detected — live banner active.');
       } else {
-        setScanMessage('No form questions detected on this tab yet.');
+        setScanMessage(res.skipReason || 'Not detected as an event registration form.');
       }
     } finally {
       setScanningTab(false);
@@ -222,22 +220,26 @@ export default function App() {
               <span className="tab-scan-title">
                 {tabStatus?.onSupportedForm
                   ? tabStatus.isTracking
-                    ? 'Tracking event form'
-                    : 'Form detected (not tracking)'
+                    ? 'Event form detected'
+                    : 'Not an event form'
                   : 'Current tab'}
               </span>
               <span className="tab-scan-sub">
                 {scanMessage ??
                   (tabStatus?.onSupportedForm
-                    ? tabStatus.eventTitle ||
-                      (tabStatus.platform === 'google-forms'
-                        ? 'Google Forms'
-                        : 'Microsoft Forms')
+                    ? tabStatus.isTracking
+                      ? tabStatus.eventTitle ||
+                        (tabStatus.platform === 'google-forms'
+                          ? 'Google Forms'
+                          : 'Microsoft Forms')
+                      : tabStatus.skipReason ||
+                        tabStatus.eventTitle ||
+                        'No event date/time detected yet'
                     : 'Navigate to Google Forms or Microsoft Forms')}
               </span>
             </div>
             <div className="tab-scan-actions">
-              {tabStatus?.onSupportedForm && tabStatus.hasDraft && (
+              {tabStatus?.onSupportedForm && tabStatus.isTracking && tabStatus.hasDraft && (
                 <button
                   type="button"
                   className="scan-btn scan-btn--primary"

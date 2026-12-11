@@ -54,7 +54,7 @@ function uniqueNonEmpty(items: string[]): string[] {
 
 function isElementVisible(el: Element | null): boolean {
   if (!el) return false;
-  if (el.closest(`#${OVERLAY_HOST_ID}`)) return false;
+  if (el.closest(`#${OVERLAY_HOST_ID}, [role="dialog"], [role="alertdialog"]`)) return false;
   if (el.getAttribute('aria-hidden') === 'true') return false;
   if (el instanceof HTMLElement) {
     if (el.hidden) return false;

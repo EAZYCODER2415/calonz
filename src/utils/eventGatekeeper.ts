@@ -12,6 +12,9 @@ const EXPLICIT_TIME_RE = /\b\d{1,2}\s*:\s*\d{2}\b|\b\d{1,2}(?::\d{2})?\s*(?:a\.?
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const RECENT_PAST_WINDOW_MS = 120 * 24 * 60 * 60 * 1000;
 
+const NON_PERSON_NAME_LABEL_RE =
+  /\b(event|workshop|hackathon|seminar|webinar|session|club|society|organi[sz]ation|org|company|firm|school|university|faculty|team|group|project|product|course|module|class|subject|speaker|instructor|lecturer|professor|prof|host|venue|location)\s+name\b/i;
+
 const ATTENDEE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   {
     name: 'email',
@@ -19,11 +22,12 @@ const ATTENDEE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   },
   {
     name: 'full-name',
-    regex: /\b(full\s*name|your\s*name|preferred\s*name|attendee\s*name|participant\s*name|first\s*name|last\s*name)\b|^name\b/i,
+    regex:
+      /\b(full(?:\s+[a-z-]+){0,2}\s+name|your\s+(?:[a-z-]+\s+)?name|(?:preferred|legal|official|matriculated|registered|english|given|first|last|family|attendee|participant|student|member|applicant|registrant)\s+name|surname|full\s*name\s*\(|name\s*\((?:as\s+(?:per|in)|full|matriculated|legal|nric|passport|student))\b|^name(?:\s*[:\-–—(\[]|$)/i,
   },
   {
     name: 'student-id',
-    regex: /\b(student\s*id|student\s*no\.?|student\s*number|matric(?:ulation)?\s*(?:no\.?|num(?:ber)?|id)?|admin\s*no\.?)\b/i,
+    regex: /\b(student\s*id|student\s*no\.?|student\s*number|matric(?:ulation|ulated)?\s*(?:no\.?|num(?:ber)?|id)|admin\s*no\.?)\b/i,
   },
   {
     name: 'handle',
@@ -301,6 +305,9 @@ function evaluateAttendeeIdentitySignal(snapshot: FormSnapshot) {
     if (!haystack) continue;
 
     for (const pattern of ATTENDEE_PATTERNS) {
+      if (pattern.name === 'full-name' && NON_PERSON_NAME_LABEL_RE.test(q.label)) {
+        continue;
+      }
       if (!matchedCategories.has(pattern.name) && pattern.regex.test(haystack)) {
         matchedCategories.add(pattern.name);
         evidence.push(`${pattern.name}: "${q.label}"`);

@@ -234,6 +234,7 @@ export interface TabStatusResponse {
   hasDraft: boolean;
   eventTitle?: string;
   confidenceScore?: number;
+  skipReason?: string;
 }
 
 export interface PreviewDraftResponse {
