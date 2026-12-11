@@ -21,6 +21,8 @@ web-ext.config.ts
 .env
 .env.*
 !.env.example
+.pem
+.crx
 
 # Editor & OS files
 .vscode/*
